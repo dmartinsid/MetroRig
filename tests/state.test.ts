@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, beforeEach } from 'vitest';
 import { StateManager } from '../src/app/stateManager';
 import { FACTORY_PRESETS, FACTORY_GROOVES, SPEED_TRAINER_PRESETS } from '../src/data/factory';
-import { FIGURES, applyFigure } from '../src/domain/pattern';
+import { FIGURES, editCell } from '../src/domain/pattern';
 import { clampNumerator, getBeatsPerMeasure, getBeatForStep, isSustainedStep, measureLengthFor, timeSignatureFor, timeSignatureOf } from '../src/domain/meter';
 import { normalizePreset, completeKit, startBpmFor } from '../src/domain/preset';
 import type { Preset } from '../src/domain/preset';
@@ -92,19 +92,21 @@ describe('Speed Trainer Presets', () => {
 });
 
 describe('Rhythmic figures', () => {
-  const gallop = FIGURES.find(f => f.id === 'gallop')!.pattern;
+  const gallop = FIGURES.find(f => f.id === 'gallop')!;
 
   it('should stamp a figure over the quarter note containing the step', () => {
-    const steps = new Array(16).fill(0);
-    applyFigure(steps, 6, gallop, 16);
-    expect(steps).toEqual([0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const outcome = editCell({ timeSignature: '4/4', measureLength: 16, gridData: {} }, { bar: 0, cell: 6, trackId: 1, figure: gallop });
+    expect(outcome.changed).toBe(true);
+    if (outcome.changed) expect(outcome.pattern.gridData[1]).toEqual([0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('should clip a figure at the end of the measure', () => {
-    const steps = new Array(14).fill(0);
-    applyFigure(steps, 13, gallop, 14);
-    expect(steps.length).toBe(14);
-    expect(steps.slice(12)).toEqual([1, 0]);
+    const outcome = editCell({ timeSignature: '7/8', measureLength: 14, gridData: {} }, { bar: 0, cell: 13, trackId: 1, figure: gallop });
+    expect(outcome.changed).toBe(true);
+    if (outcome.changed) {
+      expect(outcome.pattern.gridData[1].length).toBe(14);
+      expect(outcome.pattern.gridData[1].slice(12)).toEqual([1, 0]);
+    }
   });
 
   it('should sustain the eighth of a gallop but not a lone quarter', () => {
@@ -291,17 +293,29 @@ describe('Preset normalization', () => {
     const preset = normalizePreset(stored);
 
     expect(preset).not.toHaveProperty('swing');
-    expect(preset).toEqual(FACTORY_PRESETS[0]);
+    expect(preset).toEqual(normalizePreset(FACTORY_PRESETS[0]));
+    expect(Object.keys(preset.gridData)).toHaveLength(13);
     expect(stored.swing).toBe(50);
     expect(preset.gridData[0]).not.toBe(stored.gridData[0]);
   });
 
   it('leaves presets outside legacy 12/8 unchanged', () => {
     const sixEight = { ...legacy12_8(), timeSignature: '6/8' };
-    expect(normalizePreset(sixEight)).toEqual(sixEight);
+    const normSixEight = normalizePreset(sixEight);
+    expect(normSixEight.timeSignature).toBe('6/8');
+    expect(normSixEight.measureLength).toBe(12);
+    expect(normSixEight.bpm).toBe(sixEight.bpm);
+    expect(normSixEight.gridData[1]).toEqual(sixEight.gridData[1].slice(0, 12));
+    expect(Object.keys(normSixEight.gridData)).toHaveLength(13);
 
     const corrected = FACTORY_PRESETS.find(p => p.id === 'blues')!;
-    expect(normalizePreset(corrected)).toEqual(corrected);
+    const normCorrected = normalizePreset(corrected);
+    expect(normCorrected.timeSignature).toBe('12/8');
+    expect(normCorrected.measureLength).toBe(24);
+    expect(normCorrected.bpm).toBe(corrected.bpm);
+    for (const [id, steps] of Object.entries(corrected.gridData)) {
+      expect(normCorrected.gridData[Number(id)]).toEqual(steps);
+    }
   });
 
   it('starts at Start BPM when the Trainer is enabled', () => {
@@ -353,7 +367,7 @@ describe('completeKit', () => {
 
   it('edge_03 cleans step values', () => {
     const preset = completeKit(stored({ 1: [0, 1, 2, 3, 4, 255, -1, 1.5] }));
-    expect(preset.gridData[1]).toEqual([0, 1, 2, 3, 1, 1, 1, 1]);
+    expect(preset.gridData[1]).toEqual([0, 1, 2, 3, 1, 1, 1, 1, 0, 0, 0, 0]);
   });
 
   it('fills the tracks of every factory preset', () => {
