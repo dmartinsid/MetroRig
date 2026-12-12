@@ -477,7 +477,7 @@ fn onset_03_silent_sample_unchanged() {
     engine_load_sample(run.ptr, 1, silence.as_ptr(), silence.as_ptr(), silence.len());
 
     let engine = unsafe { &*run.ptr };
-    let stored = engine.drums.samples[1].as_ref().unwrap();
+    let stored = engine.drums.sample(1).unwrap();
     assert_eq!(stored.left_channel, silence);
     assert_eq!(stored.right_channel, silence);
 }
@@ -1473,7 +1473,7 @@ fn hk_07_a_finished_voice_adds_nothing() {
         engine_start(run.ptr);
         let (left, right) = stereo_output(run.ptr, hit + 1000);
         assert_eq!(*sounding_frames(&left, &right).last().unwrap(), frames - 1);
-        assert!(unsafe { &*run.ptr }.drums.fading.iter().all(Option::is_none));
+        assert!(!unsafe { &*run.ptr }.drums.is_any_fading());
     }
 }
 
@@ -1506,9 +1506,9 @@ fn hk_07_stop_and_play_clear_the_fade() {
         let run = replaced_take(SR, 2 * hit);
         engine_start(run.ptr);
         stereo_output(run.ptr, hit + 10);
-        assert!(unsafe { &*run.ptr }.drums.fading[2].is_some());
+        assert!(unsafe { &*run.ptr }.drums.is_fading(2));
         act(run.ptr);
-        unsafe { &*run.ptr }.drums.fading[2].is_some()
+        unsafe { &*run.ptr }.drums.is_fading(2)
     };
     assert!(!fading_after(engine_stop));
     assert!(!fading_after(engine_start));
@@ -1519,7 +1519,7 @@ fn a_take_trims_its_onset_like_a_sample() {
     let run = Run::new(120.0, &[0; 16]);
     let take = [0.0f32, 0.001, 0.5, 1.0];
     engine_load_take(run.ptr, 2, 1, 0, take.as_ptr(), take.as_ptr(), take.len());
-    let stored = unsafe { &*run.ptr }.drums.bank[2][1][0].as_ref().unwrap();
+    let stored = unsafe { &*run.ptr }.drums.take(2, 1, 0).unwrap();
     assert_eq!(stored.left_channel, vec![0.5, 1.0]);
     assert_eq!(stored.right_channel, vec![0.5, 1.0]);
 }
@@ -1534,7 +1534,7 @@ fn a_take_outside_the_bank_is_refused() {
     engine_load_take(std::ptr::null_mut(), 1, 0, 0, take.as_ptr(), take.as_ptr(), 1);
     engine_load_take(run.ptr, 1, 0, 0, std::ptr::null(), take.as_ptr(), 1);
     engine_load_take(run.ptr, 1, 0, 0, take.as_ptr(), std::ptr::null(), 1);
-    assert!(unsafe { &*run.ptr }.drums.bank.iter().flatten().flatten().all(Option::is_none));
+    assert!(!unsafe { &*run.ptr }.drums.has_any_take());
 }
 
 #[test]
