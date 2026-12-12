@@ -48,19 +48,19 @@ export function mount(session: Session): void {
     if (change === 'improv') renderImprov();
   });
 
-  padStop.onclick = () => session.stopChord();
+  padStop.onclick = () => session.improv.stopChord();
 
-  padTimbreSelect.onchange = () => session.setTimbre(padTimbreSelect.value);
+  padTimbreSelect.onchange = () => session.improv.setTimbre(padTimbreSelect.value);
 
   padVolumeSlider.oninput = () => {
     padVolumeValue.textContent = padVolumeSlider.value;
-    session.setPadVolume(Number(padVolumeSlider.value));
+    session.improv.setPadVolume(Number(padVolumeSlider.value));
   };
 
   function drawChordSelector() {
-    ROOTS.forEach((name, root) => rootButtons.push(chordButton(name, () => session.pressChord(chordOfRoot(session.improv.selectedChord, root)))));
+    ROOTS.forEach((name, root) => rootButtons.push(chordButton(name, () => session.improv.pressChord(chordOfRoot(session.improv.selectedChord, root)))));
     chordRoots.append(...rootButtons);
-    CHORD_TYPES.forEach(({ suffix }, type) => typeButtons.push(chordButton(suffix || 'maj', () => session.pressChord(chordOfType(session.improv.selectedChord, type)))));
+    CHORD_TYPES.forEach(({ suffix }, type) => typeButtons.push(chordButton(suffix || 'maj', () => session.improv.pressChord(chordOfType(session.improv.selectedChord, type)))));
     CHORD_FAMILIES.forEach(family => {
       const section = document.createElement('section');
       section.className = 'chord-family';
@@ -89,5 +89,5 @@ export function mount(session: Session): void {
   padVolumeSlider.value = String(session.improv.padVolume);
   padVolumeValue.textContent = padVolumeSlider.value;
   renderImprov();
-  if (session.view === 'improv') session.loadSelectedTimbre();
+  if (session.view === 'improv') session.improv.loadSelectedTimbre();
 }

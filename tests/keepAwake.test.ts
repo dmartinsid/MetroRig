@@ -117,7 +117,7 @@ describe('Mobile App', () => {
     // A chord pad with the metronome stopped
     const padLock = stubLock();
     const pad = setup(padLock);
-    await pad.session.pressChord(cMajor);
+    await pad.session.improv.pressChord(cMajor);
     await flush();
     expect(pad.session.isPlaying).toBe(false);
     expect(pad.session.improv.soundingChord).toEqual(cMajor);
@@ -137,21 +137,21 @@ describe('Mobile App', () => {
     // Playback stops while a pad sounds: the lock stays until the pad stops too
     session.togglePlay();
     await flush();
-    await session.pressChord(cMajor);
+    await session.improv.pressChord(cMajor);
     await flush();
     expect(lock.requests).toBe(2);
     session.togglePlay();
     await flush();
     expect([session.isPlaying, lock.held]).toEqual([false, 1]);
-    session.stopChord();
+    session.improv.stopChord();
     await flush();
     expect([lock.held, lock.releases]).toEqual([0, 2]);
 
     // The pad stops while playback runs: still held until playback stops
-    await session.pressChord(cMajor);
+    await session.improv.pressChord(cMajor);
     session.togglePlay();
     await flush();
-    session.stopChord();
+    session.improv.stopChord();
     await flush();
     expect([session.isPlaying, lock.held]).toEqual([true, 1]);
     session.togglePlay();
@@ -192,9 +192,9 @@ describe('Mobile App', () => {
     await flush();
     expect(none.session.isPlaying).toBe(true);
     expect(none.calls).toContain('start');
-    await none.session.pressChord(cMajor);
+    await none.session.improv.pressChord(cMajor);
     none.session.togglePlay();
-    none.session.stopChord();
+    none.session.improv.stopChord();
     await flush();
     expect(none.calls).toContain('stop');
 
