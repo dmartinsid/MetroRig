@@ -824,7 +824,7 @@ fn train_18_preset_counts_a_full_bar() {
 }
 
 fn live_bpm(run: &Run) -> f64 {
-    unsafe { (*run.ptr).clock.bpm }
+    unsafe { (*run.ptr).sequencer.bpm() }
 }
 
 #[test]
@@ -912,7 +912,7 @@ fn train_unknown_mode_keeps_active_settings() {
     engine_set_trainer(run.ptr, true, 100.0, 160.0, 5.0, BY_BARS, 1.0, STEPPED);
     engine_set_trainer(run.ptr, true, 90.0, 150.0, 2.0, 2, 1.0, STEPPED);
     engine_replace_trainer(run.ptr, true, 90.0, 150.0, 2.0, BY_BARS, 1.0, 2);
-    let trainer = unsafe { (*run.ptr).trainer.settings };
+    let trainer = unsafe { (*run.ptr).sequencer.trainer_settings() };
     assert_eq!(trainer.start_bpm, 100.0);
     assert_eq!(trainer.target_bpm, 160.0);
     assert_eq!(trainer.increment, 5.0);
@@ -1597,12 +1597,12 @@ fn bars_outside_1_to_4_are_refused() {
     let run = Run::new(120.0, &[1; 16]);
     for bars in [0, 5, 128] {
         engine_set_bars(run.ptr, bars);
-        assert_eq!(unsafe { &*run.ptr }.pattern.bars, 1, "{} bars", bars);
+        assert_eq!(unsafe { &*run.ptr }.sequencer.bars(), 1, "{} bars", bars);
     }
     engine_set_bars(std::ptr::null_mut(), 2); // Must not crash
     for bars in 1..=4 {
         engine_set_bars(run.ptr, bars);
-        assert_eq!(unsafe { &*run.ptr }.pattern.bars, bars as usize);
+        assert_eq!(unsafe { &*run.ptr }.sequencer.bars(), bars as usize);
     }
 }
 
@@ -1610,9 +1610,9 @@ fn bars_outside_1_to_4_are_refused() {
 fn fewer_bars_return_a_late_step_to_the_start() {
     let run = four_bars(120.0);
     let engine = unsafe { &mut *run.ptr };
-    engine.pattern.step_index = 40;
+    engine.sequencer.set_step_index(40);
     engine_set_bars(run.ptr, 2);
-    assert_eq!(engine.pattern.step_index, 0);
+    assert_eq!(engine.sequencer.step_index(), 0);
 }
 
 #[test]
@@ -1621,17 +1621,17 @@ fn holds_128_steps() {
     let mut grid = [0u8; 192];
     grid[191] = 2;
     engine_update_grid(run.ptr, 1, grid.as_ptr(), grid.len());
-    assert_eq!(unsafe { &*run.ptr }.pattern.tracks[1].steps[191], 2);
+    assert_eq!(unsafe { &*run.ptr }.sequencer.track_step(1, 191), 2);
 
     // One bar stops at 32 steps, however long the pattern may grow
     engine_set_measure_length(run.ptr, 32);
-    assert_eq!(unsafe { &*run.ptr }.pattern.measure_length, 32);
+    assert_eq!(unsafe { &*run.ptr }.sequencer.measure_length(), 32);
     engine_set_measure_length(run.ptr, 33);
-    assert_eq!(unsafe { &*run.ptr }.pattern.measure_length, 32);
+    assert_eq!(unsafe { &*run.ptr }.sequencer.measure_length(), 32);
 
     let too_long = [0u8; 193];
     engine_update_grid(run.ptr, 1, too_long.as_ptr(), too_long.len());
-    assert_eq!(unsafe { &*run.ptr }.pattern.tracks[1].steps[191], 2);
+    assert_eq!(unsafe { &*run.ptr }.sequencer.track_step(1, 191), 2);
 }
 
 #[test]
@@ -1982,7 +1982,7 @@ fn set_step_units_refuses_bad_input_and_keeps_the_layout() {
     let run = Run::new(120.0, &[0; 16]);
     let triplet: Vec<u8> = [vec![16; 3], vec![12; 12]].concat();
     engine_set_step_units(run.ptr, triplet.as_ptr(), triplet.len());
-    let length = |run: &Run| unsafe { &*run.ptr }.pattern.cells;
+    let length = |run: &Run| unsafe { &*run.ptr }.sequencer.cells();
 
     engine_set_step_units(std::ptr::null_mut(), triplet.as_ptr(), triplet.len()); // Must not crash
     engine_set_step_units(run.ptr, std::ptr::null(), 4);
