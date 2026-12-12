@@ -1,39 +1,140 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { afterEach, describe, it, expect, beforeEach } from 'vitest';
-import { StateManager } from '../src/app/stateManager';
+import { Session } from '../src/app/session';
+import type { EnginePort } from '../src/app/ports';
+import { openDatabase, type Database } from '../src/storage/database';
+import { browserPreferences } from '../src/storage/preferences';
 import { FACTORY_PRESETS, FACTORY_GROOVES, SPEED_TRAINER_PRESETS } from '../src/data/factory';
 import { FIGURES, editCell } from '../src/domain/pattern';
 import { clampNumerator, getBeatsPerMeasure, getBeatForStep, isSustainedStep, measureLengthFor, timeSignatureFor, timeSignatureOf } from '../src/domain/meter';
 import { normalizePreset, completeKit, startBpmFor } from '../src/domain/preset';
-import type { Preset } from '../src/domain/preset';
+import type { CustomGroove, Preset } from '../src/domain/preset';
 
-describe('StateManager Tests', () => {
-  let stateManager: StateManager;
+function stubEngine(): EnginePort {
+  const events = new EventTarget();
+  return new Proxy({} as EnginePort, {
+    get: (_, method) => {
+      if (method === 'then') return undefined;
+      if (method === 'addEventListener') return events.addEventListener.bind(events);
+      if (method === 'sampleRate') return () => 44100;
+      if (method === 'visualDelayMs') return () => 0;
+      return () => Promise.resolve();
+    },
+  });
+}
+
+function memoryDatabase(): Database {
+  const presets = new Map<string, Preset>();
+  const grooves = new Map<string, CustomGroove>();
+  return {
+    async savePreset(preset) { presets.set(preset.id, structuredClone(preset)); },
+    async getAllPresets() { return [...presets.values()].map(p => structuredClone(p)); },
+    async saveGroove(groove) { grooves.set(groove.id, structuredClone(groove)); },
+    async getAllGrooves() { return [...grooves.values()].map(g => structuredClone(g)); },
+  };
+}
+
+function makeSession(database: Database = memoryDatabase()) {
+  return new Session({
+    engine: stubEngine(),
+    database,
+    prefs: browserPreferences,
+    dialogs: { confirm: () => true },
+    wasmUrl: '/engine.wasm',
+    workletUrl: '/worklet.js',
+  });
+}
+
+describe('Storage and Session state', () => {
+  let session: Session;
 
   beforeEach(() => {
-    stateManager = new StateManager();
+    localStorage.removeItem('metrorig_view_mode');
+    session = makeSession();
+  });
+
+  afterEach(() => {
+    localStorage.removeItem('metrorig_view_mode');
+    delete (globalThis as any).indexedDB;
   });
 
   it('should initialize with default state settings', () => {
-    expect(stateManager.activeViewMode).toBe('stadium'); // AD-030
-    expect(stateManager.isPlaying).toBe(false);
-    expect(stateManager.activePreset.bpm).toBe(120);
+    expect(session.view).toBe('stadium'); // AD-030
+    expect(session.isPlaying).toBe(false);
+    expect(session.preset.bpm).toBe(120);
   });
 
   it('starts on a copy of the factory 4/4 Metronome', () => {
     const factory = FACTORY_PRESETS.find(p => p.id === 'default')!;
-    expect(stateManager.activePreset).toEqual(factory);
-    stateManager.activePreset.gridData[0][0] = 0;
+    expect(session.preset).toEqual(normalizePreset(factory));
+    session.editStep(0, 0);
     expect(factory.gridData[0][0]).toBe(2);
   });
 
-  it('should switch view mode and execute subscribers', () => {
-    let callCount = 0;
-    stateManager.subscribe(() => {
-      callCount++;
-    });
-    stateManager.setViewMode('stadium');
-    expect(stateManager.activeViewMode).toBe('stadium');
-    expect(callCount).toBe(2); // Initial trigger + update trigger
+  it('should switch view mode and notify subscribers', () => {
+    const changes: string[] = [];
+    session.subscribe(change => changes.push(change));
+    session.setView('editor');
+    expect(session.view).toBe('editor');
+    expect(changes).toContain('view');
+  });
+
+  it('nav_07 grooves mode persists', () => {
+    makeSession().setView('grooves');
+    expect(makeSession().view).toBe('grooves');
+  });
+
+  it('opens the Stadium for an unknown stored mode', () => {
+    localStorage.setItem('metrorig_view_mode', 'presets');
+    expect(makeSession().view).toBe('stadium'); // AD-030
+  });
+
+  it('deep_10 removes StateManager and PracticeLog TS while preserving store upgrade', async () => {
+    // 1. StateManager file is deleted
+    expect(fs.existsSync(path.resolve(process.cwd(), 'src/app/stateManager.ts'))).toBe(false);
+
+    // 2. IndexedDB upgrade still creates presets, practice_logs (autoIncrement), and grooves stores
+    const createdStores: { name: string; options?: IDBObjectStoreParameters }[] = [];
+    const fakeDb = {
+      objectStoreNames: { contains: () => false },
+      createObjectStore: (name: string, options?: IDBObjectStoreParameters) => {
+        createdStores.push({ name, options });
+      },
+    };
+    (globalThis as any).indexedDB = {
+      open: (_name: string, version: number) => {
+        expect(version).toBe(2);
+        const req: any = { result: fakeDb };
+        queueMicrotask(() => {
+          req.onupgradeneeded?.({ target: req });
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    };
+
+    const db = openDatabase();
+    await db.getAllPresets(); // triggers open() and waits for upgrade
+    expect(createdStores).toEqual([
+      { name: 'presets', options: { keyPath: 'id' } },
+      { name: 'practice_logs', options: { autoIncrement: true } },
+      { name: 'grooves', options: { keyPath: 'id' } },
+    ]);
+
+    // 3. Dead PracticeLog methods are absent from Database runtime object and TS source
+    expect('logPracticeSession' in db).toBe(false);
+    expect('getPracticeLogs' in db).toBe(false);
+    expect(fs.readFileSync(path.resolve(process.cwd(), 'src/domain/preset.ts'), 'utf8')).not.toContain('PracticeLog');
+    expect(fs.readFileSync(path.resolve(process.cwd(), 'src/storage/database.ts'), 'utf8')).not.toContain('logPracticeSession');
+
+    // 4. Session accepts Database directly and persists presets through it
+    const memDb = memoryDatabase();
+    const s = makeSession(memDb);
+    await s.savePreset('Direct DB Preset');
+    const saved = await memDb.getAllPresets();
+    expect(saved).toHaveLength(1);
+    expect(saved[0].name).toBe('Direct DB Preset');
   });
 });
 
@@ -374,19 +475,5 @@ describe('completeKit', () => {
     [...FACTORY_PRESETS, ...SPEED_TRAINER_PRESETS].forEach(factory => {
       expect(completeKit(factory).gridData[10]).toHaveLength(factory.measureLength);
     });
-  });
-});
-
-describe('StateManager', () => {
-  afterEach(() => localStorage.removeItem('metrorig_view_mode'));
-
-  it('nav_07 grooves mode persists', () => {
-    new StateManager().setViewMode('grooves');
-    expect(new StateManager().activeViewMode).toBe('grooves');
-  });
-
-  it('opens the Stadium for an unknown stored mode', () => {
-    localStorage.setItem('metrorig_view_mode', 'presets');
-    expect(new StateManager().activeViewMode).toBe('stadium'); // AD-030
   });
 });

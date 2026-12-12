@@ -27,14 +27,6 @@ export type TrainerSettings = Preset['trainerSettings'];
 
 export type ViewMode = 'editor' | 'stadium' | 'grooves' | 'improv';
 
-export interface PracticeLog {
-  id?: number;
-  date: string;
-  durationSeconds: number;
-  startBpm: number;
-  maxBpm: number;
-}
-
 export interface CustomGroove {
   id: string;
   name: string;

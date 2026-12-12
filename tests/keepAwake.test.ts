@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { Session } from '../src/app/session';
-import { StateManager } from '../src/app/stateManager';
 import { keepAwake } from '../src/app/keepAwake';
 import type { EnginePort, ScreenLock } from '../src/app/ports';
 import type { Database } from '../src/storage/database';
 import type { PreferenceKey, PreferenceStore } from '../src/storage/preferences';
-import type { CustomGroove, PracticeLog, Preset } from '../src/domain/preset';
+import type { CustomGroove, Preset } from '../src/domain/preset';
 
 // --- Fakes: an engine that records the methods called on it, storage in memory, a wake lock and a page ---
 
@@ -31,8 +30,6 @@ function fakeEngine() {
 class MemoryDatabase implements Database {
   async savePreset(_: Preset) {}
   async getAllPresets() { return []; }
-  async logPracticeSession(_: PracticeLog) {}
-  async getPracticeLogs() { return []; }
   async saveGroove(_: CustomGroove) {}
   async getAllGrooves() { return []; }
 }
@@ -95,7 +92,7 @@ function setup(lock: ScreenLock | null) {
   const prefs = new MemoryPreferences();
   const session = new Session({
     engine,
-    state: new StateManager(new MemoryDatabase(), prefs),
+    database: new MemoryDatabase(),
     prefs,
     dialogs: { confirm: () => true },
     wasmUrl: '/engine.wasm',

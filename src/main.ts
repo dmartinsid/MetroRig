@@ -1,8 +1,8 @@
 // The composition root: builds the audio node, the storage and the Session, then mounts the header and the screens on it
 import { MetronomeNode } from './audio/MetronomeNode';
-import { StateManager } from './app/stateManager';
 import { Session } from './app/session';
 import { keepAwake } from './app/keepAwake';
+import { openDatabase } from './storage/database';
 import { browserPreferences } from './storage/preferences';
 import { mount as mountHeader } from './ui/header';
 import { mount as mountEditor } from './ui/editor';
@@ -15,7 +15,7 @@ import { ENGINE_WASM } from './domain/assets';
 const audioNode = new MetronomeNode();
 const session = new Session({
   engine: audioNode,
-  state: new StateManager(),
+  database: openDatabase(),
   prefs: browserPreferences,
   dialogs: { confirm: message => confirm(message) },
   wasmUrl: ENGINE_WASM,

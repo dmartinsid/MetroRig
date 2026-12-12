@@ -1,11 +1,9 @@
-import type { CustomGroove, PracticeLog, Preset } from '../domain/preset';
+import type { CustomGroove, Preset } from '../domain/preset';
 
-// What survives a reload in IndexedDB `metrorig_db` v2: user presets, practice logs and user grooves
+// What survives a reload in IndexedDB `metrorig_db` v2: user presets and user grooves
 export interface Database {
   savePreset(preset: Preset): Promise<void>;
   getAllPresets(): Promise<Preset[]>;
-  logPracticeSession(log: PracticeLog): Promise<void>;
-  getPracticeLogs(): Promise<PracticeLog[]>;
   saveGroove(groove: CustomGroove): Promise<void>;
   getAllGrooves(): Promise<CustomGroove[]>;
 }
@@ -65,8 +63,6 @@ export function openDatabase(): Database {
   return {
     savePreset: preset => write('presets', store => store.put(preset)),
     getAllPresets: () => readAll<Preset>('presets'),
-    logPracticeSession: log => write('practice_logs', store => store.add(log)),
-    getPracticeLogs: () => readAll<PracticeLog>('practice_logs'),
     saveGroove: groove => write('grooves', store => store.put(groove)),
     getAllGrooves: () => readAll<CustomGroove>('grooves'),
   };

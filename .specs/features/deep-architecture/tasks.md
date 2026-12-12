@@ -187,6 +187,7 @@ T18 → T19
 
 ### T5: Delete StateManager and dead PracticeLog TS interface
 
+**Status**: ✅ Complete
 **What**: Remove `PracticeLog` from `src/domain/preset.ts` and `logPracticeSession`/`getPracticeLogs` from `src/storage/database.ts` (preserving `practice_logs` store creation in `onupgradeneeded`), delete `src/app/stateManager.ts`, and inject `Database` directly into `Session` (owning `preset`, `view` defaulting to `'stadium'`, `isPlaying`, and `prefs`); migrate `tests/state.test.ts`, `tests/app/session.test.ts`, `tests/keepAwake.test.ts`, `tests/app.test.ts`, and `src/main.ts`.
 **Where**: `src/storage/database.ts`
 **Depends on**: T4
@@ -195,11 +196,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/app/stateManager.ts` does not exist
-- [ ] `PracticeLog`, `logPracticeSession`, and `getPracticeLogs` are absent from `src/` while `database.ts` still creates `practice_logs` on IndexedDB upgrade
-- [ ] `Session` receives `database: Database` directly and defaults unknown stored `viewMode` to `'stadium'`
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: migrated `tests/state.test.ts`, `tests/app/session.test.ts`, `tests/keepAwake.test.ts`, and `tests/app.test.ts` pass
+- [x] `src/app/stateManager.ts` does not exist
+- [x] `PracticeLog`, `logPracticeSession`, and `getPracticeLogs` are absent from `src/` while `database.ts` still creates `practice_logs` on IndexedDB upgrade
+- [x] `Session` receives `database: Database` directly and defaults unknown stored `viewMode` to `'stadium'`
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: migrated `tests/state.test.ts`, `tests/app/session.test.ts`, `tests/keepAwake.test.ts`, and `tests/app.test.ts` pass
 
 **Tests**: unit
 **Gate**: full
