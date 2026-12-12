@@ -375,6 +375,7 @@ T18 → T19
 
 ### T13: Build deep Rust Sequencer module and slim Engine to 4 fields
 
+**Status**: ✅ Complete
 **What**: Implement `Sequencer` in `engine/src/sequencer/mod.rs` owning `Clock`, `Pattern`, pure `Trainer`, `playing`, and `last_tick: Option<Tick>` (with 13-bit `active_mask`), keeping `Clock`/`Pattern`/`Trainer` private behind the seam and preserving exact float evaluation order; add direct timing/Tuplet/Trainer/bitmask tests in `engine/src/sequencer/tests.rs`; shrink `Engine` in `engine/src/engine.rs` to 4 fields (`sequencer`, `click`, `drums`, `pad`) and delete dead `current_sample_index`.
 **Where**: `engine/src/sequencer/mod.rs`
 **Depends on**: T12
@@ -383,12 +384,12 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `Engine` holds only `sequencer`, `click`, `drums`, and `pad` (zero `clock`, `pattern`, `trainer`, `current_sample_index`, or `last_tick_*` fields)
-- [ ] `Trainer` remains decoupled from `Clock` and `Engine` inside `engine/src/sequencer/trainer.rs`
-- [ ] `engine/src/sequencer/tests.rs` proves Tuplet onsets, deferred re-lay active-track masks, idempotent commits, and Trainer ramps without constructing `Engine` or audio buffers
-- [ ] All 6 golden audio fingerprints in `engine/src/golden_tests.rs` pass bit-identically
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml`
-- [ ] Test count: all Rust tests pass with new `sequencer::tests`
+- [x] `Engine` holds only `sequencer`, `click`, `drums`, and `pad` (zero `clock`, `pattern`, `trainer`, `current_sample_index`, or `last_tick_*` fields)
+- [x] `Trainer` remains decoupled from `Clock` and `Engine` inside `engine/src/sequencer/trainer.rs`
+- [x] `engine/src/sequencer/tests.rs` proves Tuplet onsets, deferred re-lay active-track masks, idempotent commits, and Trainer ramps without constructing `Engine` or audio buffers
+- [x] All 6 golden audio fingerprints in `engine/src/golden_tests.rs` pass bit-identically
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml`
+- [x] Test count: all Rust tests pass with new `sequencer::tests`
 
 **Tests**: unit
 **Gate**: quick
