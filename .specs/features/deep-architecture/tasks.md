@@ -351,6 +351,7 @@ T18 → T19
 
 ### T12: Collapse Pattern pending fields into Option<PendingLayout> and add atomic commit
 
+**Status**: ✅ Complete
 **What**: Replace the five parallel `pending*` fields in `engine/src/sequencer/pattern.rs` with a single inline `Option<PendingLayout>` struct and implement atomic `commit_pattern` (full validation before mutation, idempotent same-layout preservation, and deferred mid-beat Tuplet staging with all 13 track grids); keep file ≤400 production lines and add unit tests.
 **Where**: `engine/src/sequencer/pattern.rs`
 **Depends on**: T11
@@ -359,11 +360,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `Pattern` holds `pending: Option<PendingLayout>` and zero parallel `pending_*` fields
-- [ ] `commit_pattern` validates meter, bars, step units, and grid lengths before mutating any state, is idempotent on unchanged layouts, and stages deferred mid-beat Tuplet commits atomically
-- [ ] `engine/src/sequencer/pattern.rs` stays ≤400 production lines
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml`
-- [ ] Test count: all Rust tests pass including atomic commit, rollback, idempotency, and pending-layout tests
+- [x] `Pattern` holds `pending: Option<PendingLayout>` and zero parallel `pending_*` fields
+- [x] `commit_pattern` validates meter, bars, step units, and grid lengths before mutating any state, is idempotent on unchanged layouts, and stages deferred mid-beat Tuplet commits atomically
+- [x] `engine/src/sequencer/pattern.rs` stays ≤400 production lines
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml`
+- [x] Test count: all Rust tests pass including atomic commit, rollback, idempotency, and pending-layout tests
 
 **Tests**: unit
 **Gate**: quick

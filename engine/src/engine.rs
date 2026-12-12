@@ -91,8 +91,7 @@ impl Engine {
     }
 
     pub fn update_grid(&mut self, track: usize, steps: &[u8]) {
-        if track >= TRACKS || steps.len() > STEPS_COUNT { return; }
-        self.pattern.update_grid(track, steps);
+        let _ = self.pattern.update_grid(track, steps);
     }
 
     pub fn set_measure_length(&mut self, length: usize) {
