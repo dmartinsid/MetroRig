@@ -1,6 +1,6 @@
 import type { Session } from '../app/session';
-import { getBeatsPerMeasure, isSustainedStep } from '../domain/meter';
-import { barBeatCells, barOffset, cellSpan, locateCell } from '../domain/layout';
+import { isSustainedStep } from '../domain/meter';
+import { locateCell, readBar } from '../domain/pattern';
 import { startBpmFor } from '../domain/preset';
 import { STADIUM_GROUPS, groupHit } from '../domain/kit';
 import { isAudible } from '../domain/mix';
@@ -36,22 +36,18 @@ export function mount(session: Session): void {
   const orbs = [0, 1, 2, 3].map(i => byId(`orb-${i}`));
 
   function drawBeatClock() {
-    const { gridData, timeSignature } = session.preset;
-    const measureLength = session.preset.measureLength || 16;
-    const beats = getBeatsPerMeasure(timeSignature, measureLength);
-    const bar = session.playBar;
-    const beatCells = barBeatCells(session.preset, bar);
-    const cells = beatCells.reduce((sum, n) => sum + n, 0);
-    const offset = barOffset(session.preset, bar);
+    const view = readBar(session.preset, session.playBar);
+    const beats = view.beats.length;
+    const cells = view.cellCount;
     clockFace.innerHTML = '';
 
     STADIUM_GROUPS.forEach(({ trackIds }, ring) => {
       const radius = CLOCK_RING_OUTER - CLOCK_RING_WIDTH * ring;
       const innerRadius = radius - CLOCK_RING_WIDTH + CLOCK_RING_GAP;
-      const ringSteps = Array.from({ length: cells }, (_, cell) => (groupHit(trackIds, gridData, offset + cell) ? 1 : 0));
+      const ringSteps = Array.from({ length: cells }, (_, step) => (groupHit(trackIds, view.tracks, step) ? 1 : 0));
       for (let step = 0; step < cells; step++) {
         // A slice can't span the full circle, which a single-step measure would need
-        const [start, end] = cellSpan(session.preset, bar, step);
+        const [start, end] = view.cells[step].span;
         const [x1, y1] = clockPoint(start, radius);
         const [x2, y2] = clockPoint(end - 0.0001, radius);
         const [x3, y3] = clockPoint(end - 0.0001, innerRadius);
@@ -60,7 +56,7 @@ export function mount(session: Session): void {
 
         const slice = document.createElementNS(SVG_NS, 'path');
         slice.setAttribute('d', `M ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${x4} ${y4} Z`);
-        const sustained = isSustainedStep(ringSteps, step, beatCells);
+        const sustained = isSustainedStep(ringSteps, step, view.beatCells);
         slice.setAttribute('class', ringSteps[step] > 0 ? 'clock-slice on' : sustained ? 'clock-slice sustain' : 'clock-slice');
         slice.setAttribute('data-track', String(ring));
         clockFace.appendChild(slice);
@@ -137,18 +133,19 @@ export function mount(session: Session): void {
     updateStadiumStatus();
 
     const measureLength = session.preset.measureLength || 16;
-    const step = session.position.step;
-    const bar = session.playBar;
+    const loc = locateCell(session.preset, session.lastTick!.beatIndex);
 
     // Beat clock: the hand crosses the cell for its length, a sixteenth lasting a quarter of a BPM beat
-    const [start, end] = cellSpan(session.preset, bar, step);
-    const stepDuration = (60 / Number(currentBpm) / 4) * (end - start) * measureLength;
-    highlightBeat(locateCell(session.preset, barOffset(session.preset, bar) + step)?.beat ?? null);
-    gsap.killTweensOf(clockHand);
-    gsap.fromTo(clockHand,
-      { rotation: start * 360, svgOrigin: '0 0' },
-      { rotation: end * 360, duration: stepDuration, ease: 'none' }
-    );
+    if (loc) {
+      const [start, end] = loc.span;
+      const stepDuration = (60 / Number(currentBpm) / 4) * (end - start) * measureLength;
+      highlightBeat(loc.beat);
+      gsap.killTweensOf(clockHand);
+      gsap.fromTo(clockHand,
+        { rotation: start * 360, svgOrigin: '0 0' },
+        { rotation: end * 360, duration: stepDuration, ease: 'none' }
+      );
+    }
 
     // Orbs keep a steady color and only nudge in size, avoiding luminance flashes
     const ids: number[] = activeTrackIds ?? [];

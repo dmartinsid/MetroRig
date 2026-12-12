@@ -4511,3 +4511,70 @@ describe('Stadium', () => {
     expect(document.querySelector('.clock-label.active')?.textContent).toBe('3');
   });
 });
+
+describe('Deep Architecture', () => {
+  afterEach(() => {
+    delete (globalThis as any).indexedDB;
+    mockGsap.fromTo.mockClear();
+  });
+
+  it('deep_03 Editor renders without mutating gridData', async () => {
+    const { mount: mountEditor } = await import('../src/ui/editor');
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8')
+      .replace(/<link[^>]*stylesheet[^>]*>/g, '');
+    document.documentElement.innerHTML = html;
+
+    // Frozen sparse gridData missing tracks 2..12: any `gridData[id] ??=` mutation throws under strict mode
+    const frozenGrid = Object.freeze({
+      0: Object.freeze([2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+      1: Object.freeze([1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+    });
+    const frozenPreset = Object.freeze({
+      id: 'frozen_tuplet',
+      name: 'Frozen Tuplet',
+      bpm: 120,
+      timeSignature: '4/4',
+      measureLength: 16,
+      bars: 1,
+      beatCells: Object.freeze([Object.freeze([4, 3, 4, 4])]),
+      gridData: frozenGrid,
+      trainerSettings: {
+        enabled: false, startBpm: 100, targetBpm: 150, increment: 5,
+        stepType: 'measures' as const, stepValue: 4, curve: 'stepped' as const,
+      },
+    });
+    const listeners = new Set<(change: string) => void>();
+    const fakeSession = {
+      preset: frozenPreset,
+      view: 'editor',
+      viewBar: 0,
+      playBar: 0,
+      isPlaying: false,
+      figure: null,
+      mix: { muted: new Set<number>(), soloed: new Set<number>() },
+      position: { bar: 1, step: -1 },
+      lastTick: null,
+      factoryGrooves: [],
+      trainerFields: { enabled: false, startBpm: '100', targetBpm: '150', increment: '5', stepType: 'measures', stepValue: '4' },
+      subscribe: (fn: (change: string) => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+      userGrooves: () => Promise.resolve([]),
+      editStep: vi.fn(),
+      selectFigure: vi.fn(),
+      showBar: vi.fn(),
+      toggleMute: vi.fn(),
+      toggleSolo: vi.fn(),
+      setTimeSignature: vi.fn(() => 'unchanged'),
+      applyGroove: vi.fn(),
+      saveGroove: vi.fn(() => Promise.resolve()),
+      setTrainer: vi.fn(),
+      setTypedTrainer: vi.fn(),
+    } as any;
+
+    expect(() => mountEditor(fakeSession)).not.toThrow();
+    listeners.forEach(fn => fn('grid'));
+    expect(Object.keys(frozenGrid)).toEqual(['0', '1']);
+    expect(document.querySelectorAll('.track-label')).toHaveLength(13);
+    expect(document.querySelectorAll('.step-cell')).toHaveLength(13 * 15);
+    expect(document.querySelector('.tuplet-label')?.textContent).toBe('3');
+  });
+});
