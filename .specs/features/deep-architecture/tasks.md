@@ -281,6 +281,7 @@ T18 → T19
 
 ### T9: Add authoritative displayBpm and typed catalog interface to Session
 
+**Status**: ✅ Complete
 **What**: Expose `displayBpm` getter on `Session` (returning live tick BPM while playing, `startBpmFor(preset)` before the first tick, and `preset.bpm` when stopped or after preset/song load with `lastTick` cleared per L-060) and unified `catalog` entries with pre-encoded source keys from `src/app/library.ts` + `src/app/session.ts`; add unit tests in `tests/app/session.test.ts`.
 **Where**: `src/app/session.ts`
 **Depends on**: T8
@@ -289,10 +290,10 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `session.displayBpm` returns preset BPM when stopped, `startBpmFor(preset)` on start before tick, live tick BPM on tick, and resets to preset BPM on Stop or preset/song load
-- [ ] `session.catalog` provides pre-encoded `{ value, label }` groups for signatures, genres, songs, trainers, factory grooves, and async user presets/grooves
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: `tests/app/session.test.ts` covers every `displayBpm` transition and catalog entry
+- [x] `session.displayBpm` returns preset BPM when stopped, `startBpmFor(preset)` on start before tick, live tick BPM on tick, and resets to preset BPM on Stop or preset/song load
+- [x] `session.catalog` provides pre-encoded `{ value, label }` groups for signatures, genres, songs, trainers, factory grooves, and async user presets/grooves
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: `tests/app/session.test.ts` covers every `displayBpm` transition and catalog entry
 
 **Tests**: unit
 **Gate**: full
@@ -621,5 +622,5 @@ Proof: run mobile | ✓ tests/mobile/phone.test.ts
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** Batch 1 (Phases 1-2: T1-T8) at 2709c3e
+**Dispatched:** Batch 1 (Phases 1-2: T1-T8) at 2709c3e -> returned (d231300); Batch 2 (Phases 3-4: T9-T15) at d231300
 **Walked:** none

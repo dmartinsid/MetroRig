@@ -217,7 +217,7 @@ After the layered refactor (AD-028) and the additions of Tuplets (AD-029) and mo
 | DEEP-14 | P1: Deep Rust Sequencer Module | Specify | Pending |
 | DEEP-15 | P1: Deep Rust Sequencer Module | Specify | Pending |
 | DEEP-16 | P1: Deep Rust Sequencer Module | Specify | Pending |
-| DEEP-17 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Specify | Pending |
+| DEEP-17 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Execute | In Progress |
 | DEEP-18 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Specify | Pending |
 | DEEP-19 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Specify | Pending |
 | DEEP-20 | P2: Deep Pad Slot and Voice Modules | Specify | Pending |

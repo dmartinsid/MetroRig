@@ -1212,4 +1212,79 @@ describe('Session', () => {
     expect(session.improv.soundingChord).toBeNull();
     expect(engine.sent('padStop')).toHaveLength(1);
   });
+
+  it('deep_17 displayBpm precedence and pre-encoded catalog entries', async () => {
+    const { session, engine } = setup();
+    const tick = (bpm: number, beatIndex = 0) =>
+      engine.dispatchEvent(new CustomEvent('tick', { detail: { beatIndex, currentBpm: bpm, activeTrackIds: [] } }));
+
+    // Stopped: displayBpm is preset.bpm
+    expect(session.displayBpm).toBe(120);
+
+    // Enable Trainer (startBpm = 90) while stopped: still preset.bpm until Play
+    session.setTrainer(trainer);
+    expect(session.displayBpm).toBe(120);
+
+    // Play before first tick: displayBpm is startBpmFor(preset) = 90
+    session.togglePlay();
+    await flush();
+    expect(session.displayBpm).toBe(90);
+
+    // Tick arrives: displayBpm switches to live tick BPM
+    tick(112.5);
+    expect(session.displayBpm).toBe(112.5);
+
+    // Manual setBpm while playing updates displayBpm immediately until next tick
+    session.setBpm(134);
+    expect(session.displayBpm).toBe(134);
+    tick(136.2);
+    expect(session.displayBpm).toBe(136.2);
+
+    // Loading a preset while playing clears lastTick and jumps to new preset's startBpmFor (L-060)
+    session.loadPreset('factory:trainer_calvagada_148_190');
+    expect(session.lastTick).toBeNull();
+    expect(session.displayBpm).toBe(148);
+
+    // Loading a song while playing clears lastTick and uses song BPM
+    tick(160);
+    expect(session.displayBpm).toBe(160);
+    session.loadPreset(`song:${SONGS[0].id}`);
+    expect(session.lastTick).toBeNull();
+    expect(session.displayBpm).toBe(SONGS[0].bpm);
+
+    // Stop clears lastTick and restores preset.bpm; next Play starts fresh from startBpmFor (L-060)
+    session.loadPreset('factory:trainer_calvagada_148_190');
+    tick(172);
+    expect(session.displayBpm).toBe(172);
+    session.togglePlay();
+    await flush();
+    expect(session.lastTick).toBeNull();
+    expect(session.displayBpm).toBe(session.preset.bpm);
+    session.togglePlay();
+    await flush();
+    expect(session.displayBpm).toBe(148);
+    session.togglePlay();
+    await flush();
+
+    // Catalog provides pre-encoded { value, label } groups for all static and async sources
+    expect(session.catalog.signaturePresets.every(item => item.value.startsWith('factory:') && item.label.length > 0)).toBe(true);
+    expect(session.catalog.genrePresets.every(item => item.value.startsWith('factory:') && item.label.length > 0)).toBe(true);
+    expect(session.catalog.songs).toEqual(SONGS.map(s => ({ value: `song:${s.id}`, label: s.title })));
+    expect(session.catalog.trainerPresets.every(item => item.value.startsWith('factory:') && item.label.length > 0)).toBe(true);
+    expect(session.catalog.factoryGrooves.every(item => item.value.startsWith('factory:') && item.label.length > 0)).toBe(true);
+
+    // Pre-encoded values round-trip cleanly into loadPreset and save/catalog user items
+    session.loadPreset(session.catalog.genrePresets[0].value);
+    expect(session.selectedPresetValue).toBe(session.catalog.genrePresets[0].value);
+    await session.savePreset('Saved Beat');
+    await session.saveGroove('Saved Groove');
+
+    const userPresets = await session.catalog.userPresets();
+    expect(userPresets).toHaveLength(1);
+    expect(userPresets[0]).toMatchObject({ value: `user:${userPresets[0].preset.id}`, label: 'Saved Beat' });
+
+    const userGrooves = await session.catalog.userGrooves();
+    expect(userGrooves).toHaveLength(1);
+    expect(userGrooves[0]).toMatchObject({ value: `user:${userGrooves[0].groove.id}`, label: 'Saved Groove' });
+  });
 });
