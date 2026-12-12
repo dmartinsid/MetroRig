@@ -1,6 +1,5 @@
 import type { Session } from '../app/session';
-import { startBpmFor, type ViewMode } from '../domain/preset';
-import { SONGS } from '../domain/songs';
+import type { ViewMode } from '../domain/preset';
 import { formatClock, formatLatency, formatLiveBpm } from './format';
 import { byId, option } from './dom';
 
@@ -71,15 +70,13 @@ export function mount(session: Session): void {
     groupSongs.innerHTML = '';
     groupTrainers.innerHTML = '';
 
-    session.signaturePresets.forEach(p => groupSignatures.appendChild(option(`factory:${p.id}`, p.name)));
-    session.genrePresets.forEach(p => groupGenres.appendChild(option(`factory:${p.id}`, p.name)));
-
-    SONGS.forEach(song => groupSongs.appendChild(option(`song:${song.id}`, song.title)));
-
-    session.trainerPresets.forEach(p => groupTrainers.appendChild(option(`factory:${p.id}`, p.name)));
+    session.catalog.signaturePresets.forEach(item => groupSignatures.appendChild(option(item.value, item.label)));
+    session.catalog.genrePresets.forEach(item => groupGenres.appendChild(option(item.value, item.label)));
+    session.catalog.songs.forEach(item => groupSongs.appendChild(option(item.value, item.label)));
+    session.catalog.trainerPresets.forEach(item => groupTrainers.appendChild(option(item.value, item.label)));
 
     // Load User Presets from database
-    session.userPresets().then(userPresets => {
+    session.catalog.userPresets().then(userPresets => {
       groupUser.innerHTML = '';
       if (userPresets.length === 0) {
         const opt = document.createElement('option');
@@ -87,13 +84,9 @@ export function mount(session: Session): void {
         opt.innerText = "No custom presets";
         groupUser.appendChild(opt);
       } else {
-        userPresets.forEach(p => groupUser.appendChild(option(`user:${p.id}`, p.name)));
+        userPresets.forEach(item => groupUser.appendChild(option(item.value, item.label)));
       }
-      if (selectedId) {
-        presetSelector.value = selectedId;
-      } else {
-        presetSelector.value = `factory:${session.preset.id}`;
-      }
+      presetSelector.value = selectedId ?? session.selectedPresetValue;
     });
   }
 
@@ -122,12 +115,12 @@ export function mount(session: Session): void {
   function renderPlayback() {
     btnPlay.classList.toggle('playing', session.isPlaying);
     transportPlay.classList.toggle('playing', session.isPlaying);
-    if (!session.isPlaying) showBpm(String(session.preset.bpm));
+    if (!session.isPlaying) showBpm(formatLiveBpm(session.displayBpm));
   }
 
   // Draws the tick the Session took, once its sound has left the device
   function renderTick() {
-    showBpm(formatLiveBpm(Number(session.lastTick!.currentBpm)));
+    showBpm(formatLiveBpm(session.displayBpm));
     if (session.position.step === 0) footerLatency.textContent = formatLatency(session.latencyMs());
   }
 
@@ -138,8 +131,7 @@ export function mount(session: Session): void {
 
     bpmSlider.value = String(preset.bpm);
     bpmSliderValue.innerText = String(preset.bpm);
-    // During playback the engine jumps to the preset's start tempo
-    showBpm(String(session.isPlaying ? startBpmFor(preset) : preset.bpm));
+    showBpm(formatLiveBpm(session.displayBpm));
     renderTempoSteps();
 
     presetNameInput.value = '';
@@ -151,7 +143,7 @@ export function mount(session: Session): void {
     const bpm = String(session.preset.bpm);
     bpmSlider.value = bpm;
     bpmSliderValue.innerText = bpm;
-    showBpm(bpm);
+    showBpm(formatLiveBpm(session.displayBpm));
     renderTempoSteps();
   }
 

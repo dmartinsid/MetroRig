@@ -16,7 +16,7 @@ import {
 import { completeKit, normalizePreset, startBpmFor, type CustomGroove, type Preset, type StoredPreset, type TrainerSettings, type ViewMode } from '../domain/preset';
 import { songToPreset, type Song } from '../domain/songs';
 import { steppedBpm, tempoKeyStep, typesText, type KeyTarget, type TempoStep } from '../domain/tempo';
-import { FACTORY_GROOVES, FACTORY_PRESETS, GENRE_PRESETS, SIGNATURE_PRESETS, SPEED_TRAINER_PRESETS } from '../data/factory';
+import { FACTORY_GROOVES, FACTORY_PRESETS } from '../data/factory';
 import type { TickDetail } from '../audio/MetronomeNode';
 import { VisualScheduler } from '../audio/visualSync';
 import type { Database } from '../storage/database';
@@ -102,9 +102,6 @@ export class Session {
   private typedTrainer: TrainerFields | null = null; // Null while the form shows the preset's settings
   clickSound: string;
   // What the selectors list
-  readonly signaturePresets = SIGNATURE_PRESETS;
-  readonly genrePresets = GENRE_PRESETS;
-  readonly trainerPresets = SPEED_TRAINER_PRESETS;
   readonly factoryGrooves = FACTORY_GROOVES;
   readonly catalog: Catalog;
 
