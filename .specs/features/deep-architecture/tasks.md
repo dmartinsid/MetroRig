@@ -474,6 +474,7 @@ T18 → T19
 
 ### T17: Deepen Drums and Click instruments and internalize hi-hat choke
 
+**Status**: ✅ Complete
 **What**: Replace the nine parallel arrays in `engine/src/instruments/drums.rs` with `[DrumTrack; TRACKS]`, internalize closed-hat-to-open-hat choke inside `Drums::trigger` (removing `HI_HAT_TRACK`, `OPEN_HAT_TRACK`, and `Drums::choke` from `engine/src/engine.rs`), model `Click` modes as an explicit enum in `engine/src/instruments/click.rs`, and migrate white-box field accesses in `engine.rs` and `ffi_tests.rs` to interface tests (with minimal `#[cfg(test)]` helpers only where needed).
 **Where**: `engine/src/instruments/drums.rs`
 **Depends on**: T16
@@ -482,11 +483,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `Drums` uses per-track `DrumTrack` structs with `Option<ActiveVoice>` and `Option<FadingVoice>`, and `Engine` imports neither `HI_HAT_TRACK` nor `OPEN_HAT_TRACK` nor calls `drums.choke`
-- [ ] `Click` uses an explicit Rust enum for synth vs sample mode with private fields
-- [ ] Closed-hat choke (both solo and simultaneous closed+open hat) and all 6 golden audio fingerprints pass bit-identically
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml`
-- [ ] Test count: all Rust instrument, engine, FFI, and golden tests pass
+- [x] `Drums` uses per-track `DrumTrack` structs with `Option<ActiveVoice>` and `Option<FadingVoice>`, and `Engine` imports neither `HI_HAT_TRACK` nor `OPEN_HAT_TRACK` nor calls `drums.choke`
+- [x] `Click` uses an explicit Rust enum for synth vs sample mode with private fields
+- [x] Closed-hat choke (both solo and simultaneous closed+open hat) and all 6 golden audio fingerprints pass bit-identically
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml`
+- [x] Test count: all Rust instrument, engine, FFI, and golden tests pass
 
 **Tests**: unit
 **Gate**: quick

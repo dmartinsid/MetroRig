@@ -1,6 +1,6 @@
 use crate::dsp::sample::trim_onset;
 use crate::instruments::click::Click;
-use crate::instruments::drums::{Drums, DYNAMICS, HI_HAT_TRACK, OPEN_HAT_TRACK, TAKES};
+use crate::instruments::drums::{Drums, DYNAMICS, TAKES};
 use crate::instruments::pad::Pad;
 use crate::sequencer::Sequencer;
 pub use crate::sequencer::{Curve, PatternCommit, PatternError, STEPS_COUNT, StepType, TRACKS, Tick, TrainerSettings};
@@ -113,10 +113,6 @@ impl Engine {
 
     fn trigger_instruments(click: &mut Click, drums: &mut Drums, velocities: &[u8; TRACKS]) {
         click.trigger(velocities[0]);
-        // A closing hat cuts the open one, as on a real stand
-        if velocities[HI_HAT_TRACK] > 0 {
-            drums.choke(OPEN_HAT_TRACK);
-        }
         for track in 1..TRACKS {
             let step = velocities[track];
             if step > 0 {
@@ -144,7 +140,6 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dsp::sample::Sample;
     use crate::instruments::drums::GAIN_NORMAL;
 
     #[test]
@@ -177,10 +172,7 @@ mod tests {
         engine.update_grid(1, &[1]);
         engine.start();
 
-        engine.drums.samples[1] = Some(Sample {
-            left_channel: vec![0.5f32, 1.0f32, 0.5f32],
-            right_channel: vec![-0.5f32, -1.0f32, -0.5f32],
-        });
+        engine.load_sample(1, &[0.5f32, 1.0f32, 0.5f32], &[-0.5f32, -1.0f32, -0.5f32]);
 
         let mut buf_l = vec![0.0f32; 3];
         let mut buf_r = vec![0.0f32; 3];
@@ -297,10 +289,22 @@ mod tests {
     #[test]
     fn test_click_mode_switching() {
         let mut engine = Engine::new(44100.0);
+        engine.load_sample(0, &[0.25f32, 0.25f32, 0.25f32], &[-0.25f32, -0.25f32, -0.25f32]);
+        engine.update_grid(0, &[2]);
+
+        // Default mode 0 (synth): starts at sin(0) == 0, then equal L/R sine wave
         engine.start();
-        assert_eq!(engine.click.mode, 0);
+        let (mut buf_l, mut buf_r) = (vec![0.0f32; 3], vec![0.0f32; 3]);
+        engine.fill_buffers(&mut buf_l, &mut buf_r);
+        assert_eq!(buf_l[0], 0.0);
+        assert!(buf_l[1] > 0.0 && buf_l[1] == buf_r[1]);
+
+        // Switch to mode 1 (sample): plays the loaded stereo sample directly
         engine.set_click_mode(1);
-        assert_eq!(engine.click.mode, 1);
+        engine.start();
+        engine.fill_buffers(&mut buf_l, &mut buf_r);
+        assert_eq!(buf_l, vec![0.25, 0.25, 0.25]);
+        assert_eq!(buf_r, vec![-0.25, -0.25, -0.25]);
     }
 
     #[test]
@@ -310,10 +314,7 @@ mod tests {
 
         let sample_l = vec![0.2f32, 0.4f32, 0.6f32];
         let sample_r = vec![-0.2f32, -0.4f32, -0.6f32];
-        engine.click.sample = Some(Sample {
-            left_channel: sample_l.clone(),
-            right_channel: sample_r.clone(),
-        });
+        engine.load_sample(0, &sample_l, &sample_r);
         engine.set_click_mode(1);
         engine.update_grid(0, &[2, 1]);
 
