@@ -1,5 +1,4 @@
 import { withBase } from '../domain/assets';
-import type { ChordId } from '../domain/chords';
 import { timeSignatureOf } from '../domain/meter';
 import { createTrackMix, toggleMute, toggleSolo, type TrackMix } from '../domain/mix';
 import {
@@ -119,12 +118,11 @@ export class Session {
       preset: () => this._preset,
       mix: this.mix,
       clickSound: () => this.clickSound,
-      padVolume: () => this.improv.padVolume,
+      onEngineReady: () => this.improv.syncVolume(),
     });
     this.improv = new Improv(engine, prefs, {
       asset,
       startEngine: () => this.transport.startEngine(),
-      sendPadVolume: () => this.transport.sendPadVolume(),
       changed: () => this.emit('improv'),
     });
     this.transport.onTick((detail) => {
@@ -287,29 +285,6 @@ export class Session {
     this.prefs.set('viewMode', mode);
     this.emit('view');
     if (mode === 'improv') this.improv.loadSelectedTimbre();
-  }
-
-  // --- Improv ---
-
-  pressChord(chord: ChordId): Promise<void> {
-    return this.improv.pressChord(chord);
-  }
-
-  stopChord() {
-    this.improv.stopChord();
-  }
-
-  setTimbre(name: string) {
-    this.improv.setTimbre(name);
-  }
-
-  setPadVolume(volume: number) {
-    this.improv.setPadVolume(volume);
-  }
-
-  // Readies the selected timbre, as opening Improv does
-  loadSelectedTimbre(): Promise<void> {
-    return this.improv.loadSelectedTimbre();
   }
 
   // --- Editing ---

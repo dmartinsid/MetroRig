@@ -5,7 +5,6 @@ import type { EnginePort, Preferences } from './ports';
 export interface ImprovHost {
   asset(path: string): string; // A path from the site root, as the engine must fetch it
   startEngine(): Promise<void>;
-  sendPadVolume(): void;
   changed(): void;
 }
 
@@ -110,10 +109,15 @@ export class Improv {
     this.loadSelectedTimbre();
   }
 
+  // The slider runs from 0 to 100, the engine from 0 to 1
+  syncVolume() {
+    this.engine.padVolume(this.padVolume / 100);
+  }
+
   setPadVolume(volume: number) {
     this.padVolume = volume;
     this.prefs.set('padVolume', String(volume));
-    this.host.sendPadVolume();
+    this.syncVolume();
   }
 
   notice(): string {

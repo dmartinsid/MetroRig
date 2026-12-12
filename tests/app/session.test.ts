@@ -283,16 +283,16 @@ describe('Session', () => {
     const cMajor = { root: 0, type: 0 };
     const sweep = PAD_TIMBRES.findIndex(({ name }) => name === 'Sweep');
     expect(sweep).not.toBe(DEFAULT_TIMBRE);
-    session.setTimbre('Sweep');
+    session.improv.setTimbre('Sweep');
     await flush();
 
-    await session.pressChord(cMajor);
+    await session.improv.pressChord(cMajor);
 
     expect(engine.sent('padPlay')).toEqual([[timbreNotes(0, 0, sweep), sweep]]);
     expect(session.improv.soundingChord).toEqual(cMajor);
 
     // The same chord again lets it go
-    await session.pressChord(cMajor);
+    await session.improv.pressChord(cMajor);
     expect(engine.sent('padStop')).toHaveLength(1);
     expect(session.improv.soundingChord).toBeNull();
   });
@@ -301,10 +301,10 @@ describe('Session', () => {
     const { session, engine, prefs } = setup();
     const orchestra = PAD_TIMBRES.findIndex(({ name }) => name === 'Orchestra');
     const dMinor = { root: 2, type: 1 };
-    await session.pressChord(dMinor);
+    await session.improv.pressChord(dMinor);
     engine.calls.length = 0;
 
-    session.setTimbre('Orchestra');
+    session.improv.setTimbre('Orchestra');
     await flush();
 
     expect(engine.sent('padPlay')).toEqual([[timbreNotes(2, 1, orchestra), orchestra]]);
@@ -319,9 +319,9 @@ describe('Session', () => {
   it('changes the pad volume', async () => {
     const { session, engine, prefs } = setup();
 
-    session.setPadVolume(0);
-    session.setPadVolume(100);
-    session.setPadVolume(40);
+    session.improv.setPadVolume(0);
+    session.improv.setPadVolume(100);
+    session.improv.setPadVolume(40);
 
     expect(engine.sent('padVolume')).toEqual([[0], [1], [0.4]]);
     expect(prefs.get('padVolume')).toBe('40');
@@ -345,8 +345,8 @@ describe('Session', () => {
     session.setTrainer(trainer);
     await session.setClickSound('woodblock');
     session.setView('improv');
-    await session.pressChord({ root: 0, type: 0 });
-    session.setPadVolume(30);
+    await session.improv.pressChord({ root: 0, type: 0 });
+    session.improv.setPadVolume(30);
     await session.savePreset('Kept');
     await session.saveGroove('Beat');
     await flush();
@@ -373,7 +373,7 @@ describe('Session', () => {
       fixture.session.setView('improv');
       await flush();
       for (const { name } of PAD_TIMBRES.filter((_, timbre) => timbre !== DEFAULT_TIMBRE)) {
-        fixture.session.setTimbre(name);
+        fixture.session.improv.setTimbre(name);
         await flush();
       }
       return fixture.engine;
@@ -1177,5 +1177,39 @@ describe('Session', () => {
     await flush();
     expect(session.isPlaying).toBe(false);
     expect(engine.sent('stop')).toHaveLength(1);
+  });
+
+  it('deep_12 session.improv owns reads, commands, and pad gain scaling', async () => {
+    const { session, engine, prefs } = setup();
+
+    // The 5 legacy Session pass-throughs are removed
+    for (const removed of ['pressChord', 'stopChord', 'setTimbre', 'setPadVolume', 'loadSelectedTimbre']) {
+      expect(removed in session, `Session should not define ${removed}`).toBe(false);
+    }
+
+    // Pad gain scaling bounds (0, 70, 100) map directly to [0, 0.7, 1] on EnginePort
+    expect(session.improv.padVolume).toBe(70);
+    session.improv.setPadVolume(0);
+    session.improv.setPadVolume(70);
+    session.improv.setPadVolume(100);
+    expect(engine.sent('padVolume')).toEqual([[0], [0.7], [1]]);
+    expect(prefs.get('padVolume')).toBe('100');
+
+    // Reads and commands live coherently on session.improv
+    const chord = { root: 4, type: 0 };
+    await session.improv.pressChord(chord);
+    expect(session.improv.soundingChord).toEqual(chord);
+    expect(session.improv.selectedChord).toEqual(chord);
+    expect(session.improv.notice()).toBe('');
+
+    const choir = PAD_TIMBRES.findIndex(({ name }) => name === 'Choir');
+    session.improv.setTimbre('Choir');
+    await flush();
+    expect(session.improv.timbre).toBe('Choir');
+    expect(engine.sent('padPlay').at(-1)?.[1]).toBe(choir);
+
+    session.improv.stopChord();
+    expect(session.improv.soundingChord).toBeNull();
+    expect(engine.sent('padStop')).toHaveLength(1);
   });
 });

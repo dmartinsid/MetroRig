@@ -12,7 +12,7 @@ export interface TransportHost {
   preset(): Preset;
   mix: TrackMix;
   clickSound(): string;
-  padVolume(): number; // 0 to 100
+  onEngineReady(): void;
 }
 
 // Engine start-up, the kit and the click, and every message that keeps the engine in step with the preset
@@ -38,12 +38,7 @@ export class Transport {
 
   private async launchEngine() {
     await this.engine.init(this.urls.wasmUrl, this.urls.workletUrl);
-    this.sendPadVolume();
-  }
-
-  // The slider runs from 0 to 100, the engine from 0 to 1
-  sendPadVolume() {
-    this.engine.padVolume(this.host.padVolume() / 100);
+    this.host.onEngineReady();
   }
 
   // A file that fails leaves its hit to the next loaded take, or its track silent, and the rest of the kit playing

@@ -234,6 +234,7 @@ T18 → T19
 
 ### T7: Unify Improv behind session.improv and remove Session pass-throughs
 
+**Status**: ✅ Complete
 **What**: Move Pad volume scaling (`volume / 100`) directly into `src/app/improv.ts`, remove `Transport.sendPadVolume` and the five Improv pass-through methods on `Session` (`pressChord`, `stopChord`, `setTimbre`, `setPadVolume`, `loadSelectedTimbre`), and update `src/ui/improv.ts` and `tests/app/session.test.ts` to call `session.improv.*`.
 **Where**: `src/app/improv.ts`
 **Depends on**: T6
@@ -242,11 +243,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `Session` no longer defines `pressChord`, `stopChord`, `setTimbre`, `setPadVolume`, or `loadSelectedTimbre`
-- [ ] `Improv` owns `engine.padVolume(this.padVolume / 100)` directly without bouncing through `Transport`
-- [ ] `src/ui/improv.ts` calls `session.improv.*` directly for all reads and commands
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: `tests/app/session.test.ts` and `tests/app.test.ts` pass including Pad volume scaling bounds (0, 70, 100)
+- [x] `Session` no longer defines `pressChord`, `stopChord`, `setTimbre`, `setPadVolume`, or `loadSelectedTimbre`
+- [x] `Improv` owns `engine.padVolume(this.padVolume / 100)` directly without bouncing through `Transport`
+- [x] `src/ui/improv.ts` calls `session.improv.*` directly for all reads and commands
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: `tests/app/session.test.ts` and `tests/app.test.ts` pass including Pad volume scaling bounds (0, 70, 100)
 
 **Tests**: unit
 **Gate**: full
