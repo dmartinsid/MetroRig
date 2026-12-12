@@ -16,7 +16,7 @@ import {
 import { completeKit, normalizePreset, startBpmFor, type CustomGroove, type Preset, type StoredPreset, type TrainerSettings, type ViewMode } from '../domain/preset';
 import { songToPreset, type Song } from '../domain/songs';
 import { steppedBpm, tempoKeyStep, typesText, type KeyTarget, type TempoStep } from '../domain/tempo';
-import { FACTORY_GROOVES, FACTORY_PRESETS } from '../data/factory';
+import { FACTORY_PRESETS } from '../data/factory';
 import type { TickDetail } from '../audio/MetronomeNode';
 import { VisualScheduler } from '../audio/visualSync';
 import type { Database } from '../storage/database';
@@ -102,7 +102,6 @@ export class Session {
   private typedTrainer: TrainerFields | null = null; // Null while the form shows the preset's settings
   clickSound: string;
   // What the selectors list
-  readonly factoryGrooves = FACTORY_GROOVES;
   readonly catalog: Catalog;
 
   constructor({ engine, database, prefs, dialogs, wasmUrl, workletUrl, assetBase = '/' }: SessionOptions) {
@@ -191,6 +190,7 @@ export class Session {
   togglePlay(): void {
     this.isStarting = !this._isPlaying;
     this.transport.initAudio().then(() => {
+      const barChanged = this.viewBar !== 0;
       if (this._isPlaying) {
         this.transport.stop();
         this._isPlaying = false;
@@ -208,6 +208,7 @@ export class Session {
         this.transport.start();
         this._isPlaying = true;
       }
+      if (barChanged) this.emit('grid');
       this.emit('playback');
       if (this._isPlaying) this.startPracticeTimer();
     }).catch(() => {

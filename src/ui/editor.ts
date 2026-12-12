@@ -212,8 +212,11 @@ export function mount(session: Session): void {
     for (const { id: trackId } of TRACKS) {
       byId(`mute-${trackId}`).setAttribute('aria-pressed', String(session.mix.muted.has(trackId)));
       byId(`solo-${trackId}`).setAttribute('aria-pressed', String(session.mix.soloed.has(trackId)));
+      const silenced = !isAudible(session.mix, trackId);
+      gridContainer.querySelectorAll(`[data-track="${trackId}"]`).forEach(el => {
+        el.classList.toggle('silenced', silenced);
+      });
     }
-    drawGrid();
   }
 
   function updatePatternBar() {
@@ -231,13 +234,16 @@ export function mount(session: Session): void {
   }
 
   function renderPlayback() {
-    drawGrid();
     if (!session.isPlaying) {
       resetPosition();
       sequencerDot.classList.remove('lit');
     } else {
       sequencerDot.classList.add('lit');
     }
+  }
+
+  function renderTrainerDot() {
+    trainerDot.classList.toggle('visible', session.preset.trainerSettings.enabled);
   }
 
   function renderTick() {
@@ -262,11 +268,7 @@ export function mount(session: Session): void {
     trainerVal.value = String(ts.stepValue);
     trainerCurve.value = ts.curve;
 
-    if (ts.enabled) {
-      trainerDot.classList.add('visible');
-    } else {
-      trainerDot.classList.remove('visible');
-    }
+    renderTrainerDot();
 
     drawGrid();
     grooveSelector.value = "";
@@ -289,6 +291,7 @@ export function mount(session: Session): void {
     else if (change === 'preset') renderPreset();
     else if (change === 'tempo') updatePanelHeader();
     else if (change === 'library') renderSaved();
+    else if (change === 'trainer') renderTrainerDot();
   });
 
   barButtons.forEach((button, bar) => {
@@ -373,27 +376,19 @@ export function mount(session: Session): void {
     }
   };
 
-  trainerEnable.addEventListener('change', () => {
-    if (trainerEnable.checked) {
-      trainerDot.classList.add('visible');
-    } else {
-      trainerDot.classList.remove('visible');
-    }
-  });
-
   function populateGroovesDropdown() {
     grooveSelector.innerHTML = '<option value="">-- Choose a Groove --</option>';
 
     const factoryGroup = document.createElement('optgroup');
     factoryGroup.label = "Factory Grooves";
-    session.factoryGrooves.forEach(g => factoryGroup.appendChild(option(`factory:${g.id}`, g.name)));
+    session.catalog.factoryGrooves.forEach(item => factoryGroup.appendChild(option(item.value, item.label)));
     grooveSelector.appendChild(factoryGroup);
 
-    session.userGrooves().then(userGrooves => {
+    session.catalog.userGrooves().then(userGrooves => {
       if (userGrooves.length > 0) {
         const userGroup = document.createElement('optgroup');
         userGroup.label = "User Grooves";
-        userGrooves.forEach(g => userGroup.appendChild(option(`user:${g.id}`, g.name)));
+        userGrooves.forEach(item => userGroup.appendChild(option(item.value, item.label)));
         grooveSelector.appendChild(userGroup);
       }
     });
@@ -446,5 +441,6 @@ export function mount(session: Session): void {
   populateGroovesDropdown();
   drawMixCards();
   drawFigurePalette();
+  renderTrainerDot();
   drawGrid();
 }

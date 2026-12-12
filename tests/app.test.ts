@@ -4554,10 +4554,17 @@ describe('Deep Architecture', () => {
       mix: { muted: new Set<number>(), soloed: new Set<number>() },
       position: { bar: 1, step: -1 },
       lastTick: null,
-      factoryGrooves: [],
+      catalog: {
+        signaturePresets: [],
+        genrePresets: [],
+        songs: [],
+        trainerPresets: [],
+        factoryGrooves: [],
+        userPresets: () => Promise.resolve([]),
+        userGrooves: () => Promise.resolve([]),
+      },
       trainerFields: { enabled: false, startBpm: '100', targetBpm: '150', increment: '5', stepType: 'measures', stepValue: '4' },
       subscribe: (fn: (change: string) => void) => { listeners.add(fn); return () => listeners.delete(fn); },
-      userGrooves: () => Promise.resolve([]),
       editStep: vi.fn(),
       selectFigure: vi.fn(),
       showBar: vi.fn(),
@@ -4606,5 +4613,127 @@ describe('Deep Architecture', () => {
     await session.savePreset('Booted Preset');
     expect(savedPresets).toHaveLength(1);
     expect(savedPresets[0].name).toBe('Booted Preset');
+  });
+
+  it('deep_18 Stadium keeps raw trainer text and Editor drives trainerDot from Session', async () => {
+    await openPage();
+
+    // Typing invalid/incomplete Speed Trainer fields preserves raw text in Stadium (L-045)
+    const enable = byId<HTMLInputElement>('trainer-enable');
+    const start = byId<HTMLInputElement>('trainer-start');
+    const target = byId<HTMLInputElement>('trainer-target');
+    const inc = byId<HTMLInputElement>('trainer-inc');
+    const val = byId<HTMLInputElement>('trainer-val');
+
+    enable.checked = true;
+    enable.dispatchEvent(new Event('change'));
+    expect(byId('trainer-dot').classList.contains('visible')).toBe(true);
+
+    start.value = '080';
+    start.dispatchEvent(new Event('input'));
+    target.value = '160';
+    target.dispatchEvent(new Event('input'));
+    inc.value = '';
+    inc.dispatchEvent(new Event('input'));
+    val.value = '1.0';
+    val.dispatchEvent(new Event('input'));
+
+    byId<HTMLButtonElement>('nav-stadium').click();
+    await flush();
+    expect(byId('stadium-status').innerText).toBe('Trainer 080 → 160 BPM · + every 1.0 bars');
+    expect(byId('stadium-status-dot').classList.contains('lit')).toBe(true);
+
+    // Mount Editor against a controlled Session to prove trainerDot reacts ONLY to Session events,
+    // not to a standalone checkbox listener
+    document.documentElement.innerHTML = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8')
+      .replace(/<link[^>]*stylesheet[^>]*>/g, '');
+    const { mount: mountEditor } = await import('../src/ui/editor');
+    const listeners = new Set<(change: string) => void>();
+    const trainerSettings = {
+      enabled: false, startBpm: 100, targetBpm: 150, increment: 5,
+      stepType: 'measures' as const, stepValue: 4, curve: 'stepped' as const,
+    };
+    const fakeSession = {
+      preset: {
+        id: 'default', name: 'Test', bpm: 120, timeSignature: '4/4', measureLength: 16, bars: 1,
+        gridData: { 0: [2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] },
+        trainerSettings,
+      },
+      view: 'editor', viewBar: 0, playBar: 0, isPlaying: false, figure: null,
+      mix: { muted: new Set<number>(), soloed: new Set<number>() },
+      position: { bar: 1, step: -1 }, lastTick: null,
+      catalog: { factoryGrooves: [], userGrooves: () => Promise.resolve([]) },
+      trainerFields: { enabled: false, startBpm: '100', targetBpm: '150', increment: '5', stepType: 'measures', stepValue: '4' },
+      subscribe: (fn: (change: string) => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+      editStep: vi.fn(), selectFigure: vi.fn(), showBar: vi.fn(),
+      toggleMute: vi.fn(), toggleSolo: vi.fn(), setTimeSignature: vi.fn(() => 'unchanged'),
+      applyGroove: vi.fn(), saveGroove: vi.fn(() => Promise.resolve()),
+      setTrainer: vi.fn(), setTrainerFields: vi.fn(),
+    } as any;
+
+    mountEditor(fakeSession);
+    const dot = byId('trainer-dot');
+    const cb = byId<HTMLInputElement>('trainer-enable');
+    expect(dot.classList.contains('visible')).toBe(false);
+
+    // Changing the checkbox without Session emitting 'trainer' leaves trainerDot unchanged
+    cb.checked = true;
+    cb.dispatchEvent(new Event('change'));
+    expect(dot.classList.contains('visible')).toBe(false);
+
+    // Session state + 'trainer' event drives trainerDot on and off
+    trainerSettings.enabled = true;
+    listeners.forEach(fn => fn('trainer'));
+    expect(dot.classList.contains('visible')).toBe(true);
+    trainerSettings.enabled = false;
+    listeners.forEach(fn => fn('trainer'));
+    expect(dot.classList.contains('visible')).toBe(false);
+  });
+
+  it('deep_19 Editor preserves step-cell DOM nodes on mix and playback updates', async () => {
+    await openPage();
+    byId<HTMLButtonElement>('nav-editor').click();
+    await flush();
+
+    const cellsBefore = [...document.querySelectorAll('#grid-container .step-cell')];
+    const labelsBefore = [...document.querySelectorAll('#grid-container .track-label')];
+    expect(cellsBefore.length).toBe(13 * 16);
+
+    // Mute track 1: DOM nodes stay identical while aria-pressed and .silenced update in place
+    const mute1 = byId<HTMLButtonElement>('mute-1');
+    mute1.click();
+    expect(mute1.getAttribute('aria-pressed')).toBe('true');
+    const cellsAfterMute = [...document.querySelectorAll('#grid-container .step-cell')];
+    const labelsAfterMute = [...document.querySelectorAll('#grid-container .track-label')];
+    expect(cellsAfterMute).toHaveLength(cellsBefore.length);
+    cellsBefore.forEach((node, i) => expect(cellsAfterMute[i]).toBe(node));
+    labelsBefore.forEach((node, i) => expect(labelsAfterMute[i]).toBe(node));
+    expect(document.querySelector('#grid-container .track-label[data-track="1"]')!.classList.contains('silenced')).toBe(true);
+    expect(document.querySelector('#grid-container .step-cell[data-track="1"]')!.classList.contains('silenced')).toBe(true);
+    expect(document.querySelector('#grid-container .step-cell[data-track="2"]')!.classList.contains('silenced')).toBe(false);
+
+    // Solo track 2: DOM nodes stay identical while non-soloed tracks dim
+    const solo2 = byId<HTMLButtonElement>('solo-2');
+    solo2.click();
+    expect(solo2.getAttribute('aria-pressed')).toBe('true');
+    const cellsAfterSolo = [...document.querySelectorAll('#grid-container .step-cell')];
+    cellsBefore.forEach((node, i) => expect(cellsAfterSolo[i]).toBe(node));
+    expect(document.querySelector('#grid-container .step-cell[data-track="2"]')!.classList.contains('silenced')).toBe(false);
+    expect(document.querySelector('#grid-container .step-cell[data-track="0"]')!.classList.contains('silenced')).toBe(true);
+
+    // Play and Stop on bar 1: DOM nodes stay identical while sequencerDot and position update
+    await clickPlay();
+    expect(byId('sequencer-dot').classList.contains('lit')).toBe(true);
+    const cellsAfterPlay = [...document.querySelectorAll('#grid-container .step-cell')];
+    cellsBefore.forEach((node, i) => expect(cellsAfterPlay[i]).toBe(node));
+
+    tick({ beatIndex: 4, currentBpm: 120, activeTrackIds: [0] });
+    expect(byId('pattern-pos-value').textContent).toBe('BAR 01 · STEP 05');
+
+    await clickPlay();
+    expect(byId('sequencer-dot').classList.contains('lit')).toBe(false);
+    expect(byId('pattern-pos-value').textContent).toBe('BAR 01 · STEP 01');
+    const cellsAfterStop = [...document.querySelectorAll('#grid-container .step-cell')];
+    cellsBefore.forEach((node, i) => expect(cellsAfterStop[i]).toBe(node));
   });
 });

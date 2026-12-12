@@ -328,6 +328,7 @@ T18 → T19
 
 ### T11: Make Editor mix/playback updates incremental and drive trainerDot from Session
 
+**Status**: ✅ Complete
 **What**: Update `src/ui/editor.ts` to populate grooves from `session.catalog`, drive `trainerDot` exclusively from `Session` `'trainer'`/`'preset'` events (removing the separate checkbox listener), and update Mute/Solo (`mix`) and playback (`playback`) DOM state in place without calling `drawGrid()`; add a DOM-identity test in `tests/app.test.ts`.
 **Where**: `src/ui/editor.ts`
 **Depends on**: T10
@@ -336,10 +337,10 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/ui/editor.ts` builds zero `factory:`/`user:` prefix strings and updates `trainerDot` only in `Session` subscription handlers
-- [ ] Toggling Mute/Solo (`mix`) or Play/Stop (`playback`) updates `.silenced`, `aria-pressed`, `sequencerDot`, and position without replacing `.step-cell` DOM nodes
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: `tests/app.test.ts` passes including step-cell DOM node identity check across Mute/Solo and Play/Stop
+- [x] `src/ui/editor.ts` builds zero `factory:`/`user:` prefix strings and updates `trainerDot` only in `Session` subscription handlers
+- [x] Toggling Mute/Solo (`mix`) or Play/Stop (`playback`) updates `.silenced`, `aria-pressed`, `sequencerDot`, and position without replacing `.step-cell` DOM nodes
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: `tests/app.test.ts` passes including step-cell DOM node identity check across Mute/Solo and Play/Stop
 
 **Tests**: integration
 **Gate**: full
