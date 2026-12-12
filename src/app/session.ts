@@ -21,7 +21,7 @@ import type { TickDetail } from '../audio/MetronomeNode';
 import { VisualScheduler } from '../audio/visualSync';
 import type { Database } from '../storage/database';
 import { Improv } from './improv';
-import { factoryGroove, factoryPreset, parseSource, song as findSong } from './library';
+import { STATIC_CATALOG, factoryGroove, factoryPreset, parseSource, song as findSong, sourceValue, type Catalog } from './library';
 import type { Dialogs, EnginePort, Preferences, SessionChange } from './ports';
 import { Transport } from './transport';
 
@@ -88,9 +88,11 @@ export class Session {
   // The first Play waits for the kit to load, and a song pressed meanwhile must not stop it
   isStarting = false;
   hasUnsavedEdits = false;
-  selectedPresetValue = 'factory:default'; // Where the selector returns when a load is declined
-  private selectorValue = 'factory:default'; // What the preset selector asks for last
+  selectedPresetValue = sourceValue('factory', 'default'); // Where the selector returns when a load is declined
+  private selectorValue = sourceValue('factory', 'default'); // What the preset selector asks for last
   lastTick: TickDetail | null = null;
+  // A live tempo set manually while playing holds until the next tick or stop/load replaces it
+  private bpmOverride: number | null = null;
   // The tempo a Trainer turned off during playback left in the engine, until Stop, a preset load or a step replaces it
   private rampedBpm: number | null = null;
   // Whole seconds since the last Play; a stop holds the count until the next Play
@@ -104,6 +106,7 @@ export class Session {
   readonly genrePresets = GENRE_PRESETS;
   readonly trainerPresets = SPEED_TRAINER_PRESETS;
   readonly factoryGrooves = FACTORY_GROOVES;
+  readonly catalog: Catalog;
 
   constructor({ engine, database, prefs, dialogs, wasmUrl, workletUrl, assetBase = '/' }: SessionOptions) {
     this.database = database;
@@ -125,6 +128,15 @@ export class Session {
       startEngine: () => this.transport.startEngine(),
       changed: () => this.emit('improv'),
     });
+    this.catalog = {
+      ...STATIC_CATALOG,
+      userPresets: () => this.database.getAllPresets().then(presets =>
+        presets.map(preset => ({ value: sourceValue('user', preset.id), label: preset.name, preset }))
+      ),
+      userGrooves: () => this.database.getAllGrooves().then(grooves =>
+        grooves.map(groove => ({ value: sourceValue('user', groove.id), label: groove.name, groove }))
+      ),
+    };
     this.transport.onTick((detail) => {
       this.visualScheduler.schedule(() => this.onTick(detail), this.transport.visualDelayMs());
     });
@@ -140,6 +152,15 @@ export class Session {
 
   get view(): ViewMode {
     return this._view;
+  }
+
+  // Authoritative tempo for screens: live tick while playing (or a manual change before the next tick),
+  // Trainer start tempo before the first tick, and the preset tempo when stopped
+  get displayBpm(): number {
+    if (!this._isPlaying) return this._preset.bpm;
+    if (this.bpmOverride !== null) return this.bpmOverride;
+    if (this.lastTick) return Number(this.lastTick.currentBpm);
+    return startBpmFor(this._preset);
   }
 
   subscribe(listener: (change: SessionChange) => void): () => void {
@@ -178,6 +199,7 @@ export class Session {
         this._isPlaying = false;
         this.rampedBpm = null; // The next Play starts from the preset
         this.lastTick = null; // Nor is this run's last tempo the next run's
+        this.bpmOverride = null;
         this.visualScheduler.cancelAll();
         this.viewBar = 0;
         this.playBar = 0;
@@ -223,6 +245,7 @@ export class Session {
     if (!located) return;
 
     this.lastTick = detail;
+    this.bpmOverride = null;
     const { bar, inBar: step } = located;
 
     // A bar pressed during playback holds until here
@@ -241,6 +264,7 @@ export class Session {
   setBpm(bpm: number) {
     this.preset.bpm = bpm;
     this.rampedBpm = null; // The engine now plays this tempo
+    this.bpmOverride = this._isPlaying ? bpm : null;
     this.transport.setBpm(bpm);
     this.emit('tempo');
     this.markEdited();
@@ -402,6 +426,7 @@ export class Session {
     this._preset = preset;
     this.rampedBpm = null;
     this.lastTick = null; // The engine jumps to this preset's start tempo
+    this.bpmOverride = null;
     this.viewBar = 0;
     this.playBar = 0;
 
@@ -433,7 +458,7 @@ export class Session {
     return this.database.savePreset(newPreset).then(() => {
       this._preset = newPreset;
       this.hasUnsavedEdits = false;
-      this.selectedPresetValue = `user:${id}`;
+      this.selectedPresetValue = sourceValue('user', id);
       this.selectorValue = this.selectedPresetValue;
       this.emit('library');
     });
@@ -451,7 +476,7 @@ export class Session {
   useSong(song: Song): boolean {
     if (this.isSongLoaded(song)) return true;
     if (this.hasUnsavedEdits && !this.dialogs.confirm(`Discard your unsaved changes and load ${song.title}?`)) return false;
-    this.selectorValue = `song:${song.id}`;
+    this.selectorValue = sourceValue('song', song.id);
     this.applyPreset(songToPreset(song));
     return true;
   }

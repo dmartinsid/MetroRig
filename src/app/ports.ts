@@ -38,6 +38,11 @@ export type Preferences = PreferenceStore;
 
 export type SessionChange = 'preset' | 'tempo' | 'grid' | 'playback' | 'tick' | 'mix' | 'edits' | 'timer' | 'view' | 'improv' | 'library' | 'trainer';
 
+export interface CatalogItem {
+  readonly value: string;
+  readonly label: string;
+}
+
 // A screen wake lock as the browser grants it: held until released, or until the browser drops it with the page hidden
 export interface ScreenLock {
   request(): Promise<{ release(): Promise<void> }>;
