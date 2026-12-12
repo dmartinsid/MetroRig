@@ -164,6 +164,7 @@ T18 → T19
 
 ### T4: Switch Editor and Stadium screens to read-only Pattern queries
 
+**Status**: ✅ Complete
 **What**: Update `src/ui/editor.ts` and `src/ui/stadium.ts` to read `readBar` and `locateCell` from `src/domain/pattern.ts`, eliminating direct `session.preset.gridData[trackId] ??=` mutation and synthetic `{ ...session.preset, beatCells: undefined }` objects; add a test in `tests/app.test.ts` verifying Editor never mutates `gridData` during render.
 **Where**: `src/ui/editor.ts`
 **Depends on**: T3
@@ -172,10 +173,10 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/ui/editor.ts` contains zero `gridData[` mutations and zero `beatCells: undefined` literals
-- [ ] `src/ui/stadium.ts` reads `readBar` and `locateCell` (including `span`) cleanly
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: `tests/app.test.ts` passes including read-only render verification
+- [x] `src/ui/editor.ts` contains zero `gridData[` mutations and zero `beatCells: undefined` literals
+- [x] `src/ui/stadium.ts` reads `readBar` and `locateCell` (including `span`) cleanly
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: `tests/app.test.ts` passes including read-only render verification
 
 **Tests**: integration
 **Gate**: full

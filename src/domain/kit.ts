@@ -65,6 +65,6 @@ export function nextStepValue(trackId: number, value: number): number {
   return cycle[(cycle.indexOf(value) + 1) % cycle.length];
 }
 
-export function groupHit(trackIds: number[], gridData: Record<number, number[]>, step: number): boolean {
+export function groupHit(trackIds: readonly number[], gridData: Readonly<Record<number, readonly number[]>>, step: number): boolean {
   return trackIds.some(trackId => (gridData[trackId]?.[step] ?? 0) > 0);
 }

@@ -1,10 +1,9 @@
 import type { Session, TrainerFields } from '../app/session';
 import { clampNumerator, isSustainedStep, nextDenominator, timeSignatureOf } from '../domain/meter';
-import { FIGURES, barCount } from '../domain/pattern';
+import { FIGURES, barCount, isTupletSignature, patternCells, readBar } from '../domain/pattern';
 import type { TrainerSettings } from '../domain/preset';
 import { STEP_ACCENT, STEP_GHOST, STEP_NORMAL, TRACKS } from '../domain/kit';
 import { isAudible } from '../domain/mix';
-import { barBeatCells, barOffset, isTupletSignature, patternCells } from '../domain/layout';
 import { formatBarStep, formatSteps, formatTimer } from './format';
 import { byId, option } from './dom';
 
@@ -105,10 +104,8 @@ export function mount(session: Session): void {
     drawBarSelector();
     updateFigureAvailability();
     gridContainer.innerHTML = '';
-    const { gridData } = session.preset;
-    const beatCells = barBeatCells(session.preset, session.viewBar);
-    const straight = barBeatCells({ ...session.preset, beatCells: undefined }, session.viewBar);
-    const hasTuplet = beatCells.some((cells, beat) => cells !== straight[beat]);
+    const view = readBar(session.preset, session.viewBar);
+    const { beatCells, hasTuplet } = view;
     // A bar with a tuplet lays 12 sub-columns per beat and each cell spans 12 / cells of them,
     // so 3 or 6 cells take a straight beat's width; any other bar keeps one column per cell
     const subColumns = (cells: number) => (hasTuplet ? 12 : cells);
@@ -117,9 +114,7 @@ export function mount(session: Session): void {
     const templateColumns = ['auto'];
     const cellColumns: string[] = [];
     const beatColumns: string[] = [];
-    const cellBeat: number[] = [];
-    const cellIndex: number[] = [];
-    beatCells.forEach((cells, beat) => {
+    view.beats.forEach(({ beat, cells }) => {
       if (beat > 0) templateColumns.push('0.5rem');
       const first = templateColumns.length + 1;
       for (let i = 0; i < subColumns(cells); i++) templateColumns.push('1fr');
@@ -127,8 +122,6 @@ export function mount(session: Session): void {
       beatColumns.push(`${first} / span ${subColumns(cells)}`);
       for (let index = 0; index < cells; index++) {
         cellColumns.push(span === 1 ? String(first + index) : `${first + index * span} / span ${span}`);
-        cellBeat.push(beat);
-        cellIndex.push(index);
       }
     });
     gridContainer.style.gridTemplateColumns = templateColumns.join(' ');
@@ -141,21 +134,18 @@ export function mount(session: Session): void {
     gridContainer.appendChild(beatSubLabel);
 
     // Count row: 1 e & a 2 e & a ...; a tuplet beat shows its number and a 3 or 6 above it
-    cellColumns.forEach((column, cell) => {
-      const beat = cellBeat[cell];
-      const isBeatStart = cellIndex[cell] === 0;
-      const isTuplet = beatCells[beat] !== straight[beat];
+    view.cells.forEach((cellInfo, cell) => {
       const count = document.createElement('div');
-      count.className = isBeatStart ? 'step-count beat-start' : 'step-count';
-      count.innerText = isBeatStart
-        ? String(beat + 1)
-        : isTuplet ? '' : SUBDIVISION_LABELS[beatCells[beat]]?.[cellIndex[cell]] ?? '';
+      count.className = cellInfo.isBeatStart ? 'step-count beat-start' : 'step-count';
+      count.innerText = cellInfo.isBeatStart
+        ? String(cellInfo.beat + 1)
+        : cellInfo.isTuplet ? '' : SUBDIVISION_LABELS[cellInfo.cells]?.[cellInfo.index] ?? '';
       count.style.gridRow = '1';
-      count.style.gridColumn = column;
+      count.style.gridColumn = cellColumns[cell];
       gridContainer.appendChild(count);
     });
-    beatCells.forEach((cells, beat) => {
-      if (cells === straight[beat]) return;
+    view.beats.forEach(({ beat, cells, isTuplet }) => {
+      if (!isTuplet) return;
       const label = document.createElement('div');
       label.className = 'tuplet-label';
       label.innerText = String(cells);
@@ -178,11 +168,9 @@ export function mount(session: Session): void {
       label.style.gridColumn = '1';
       gridContainer.appendChild(label);
 
-      const allSteps = gridData[trackId] ??= new Array(patternCells(session.preset)).fill(0);
-      const offset = barOffset(session.preset, session.viewBar);
-      const trackSteps = allSteps.slice(offset, offset + cellColumns.length);
+      const trackSteps = view.tracks[trackId];
 
-      for (let step = 0; step < cellColumns.length; step++) {
+      for (let step = 0; step < view.cellCount; step++) {
         const cell = document.createElement('div');
         cell.className = silenced ? 'step-cell silenced' : 'step-cell';
         cell.setAttribute('data-track', String(trackId));
