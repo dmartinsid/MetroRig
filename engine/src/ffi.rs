@@ -1,5 +1,5 @@
 // The WASM seam: raw pointers in, Engine calls out. The only file with `unsafe` outside tests.
-use crate::engine::{Curve, Engine, StepType, TrainerSettings, STEPS_COUNT};
+use crate::engine::{Curve, Engine, PatternCommit, StepType, TrainerSettings, STEPS_COUNT, TRACKS};
 use std::slice;
 
 fn step_type_from_ffi(value: u32) -> Option<StepType> {
@@ -93,11 +93,39 @@ pub extern "C" fn engine_update_grid(ptr: *mut Engine, sample_id: u32, steps_ptr
     engine.update_grid(sample_id as usize, steps_slice);
 }
 
+// Commits measure length, bars, cell units (row 0), and all 13 track grids (rows 1..13) atomically.
+// Returns 1 when committed (or idempotent), 0 when refused.
 #[no_mangle]
-pub extern "C" fn engine_set_measure_length(ptr: *mut Engine, length: u32) {
-    if ptr.is_null() { return; }
+pub extern "C" fn engine_commit_pattern(
+    ptr: *mut Engine,
+    measure_length: u32,
+    bars: u32,
+    cells: usize,
+    data_ptr: *const u8,
+    data_len: usize,
+) -> u32 {
+    if ptr.is_null() || data_ptr.is_null() || cells == 0 || cells > STEPS_COUNT {
+        return 0;
+    }
+    let Some(expected_len) = cells.checked_mul(TRACKS + 1) else {
+        return 0;
+    };
+    if data_len != expected_len {
+        return 0;
+    }
     let engine = unsafe { &mut *ptr };
-    engine.set_measure_length(length as usize);
+    let data = unsafe { slice::from_raw_parts(data_ptr, data_len) };
+    let step_units = &data[..cells];
+    let grids: [&[u8]; TRACKS] = std::array::from_fn(|track| &data[(track + 1) * cells..(track + 2) * cells]);
+    match engine.commit_pattern(PatternCommit {
+        measure_length: measure_length as usize,
+        bars: bars as usize,
+        step_units,
+        grids,
+    }) {
+        Ok(()) => 1,
+        Err(_) => 0,
+    }
 }
 
 // The next step plays bar 1, on the pulse already running: nothing stops or starts
@@ -106,23 +134,6 @@ pub extern "C" fn engine_restart_pattern(ptr: *mut Engine) {
     if ptr.is_null() { return; }
     let engine = unsafe { &mut *ptr };
     engine.restart_pattern();
-}
-
-#[no_mangle]
-pub extern "C" fn engine_set_bars(ptr: *mut Engine, bars: u32) {
-    if ptr.is_null() { return; }
-    let engine = unsafe { &mut *ptr };
-    engine.set_bars(bars as usize);
-}
-
-// Each cell's length in twelfths of a sixteenth: 12 straight, 16 triplet, 8 sextuplet. A layout that
-// does not fill the bars is refused and the last good one stays
-#[no_mangle]
-pub extern "C" fn engine_set_step_units(ptr: *mut Engine, units_ptr: *const u8, length: usize) {
-    if ptr.is_null() || units_ptr.is_null() || length > STEPS_COUNT { return; }
-    let engine = unsafe { &mut *ptr };
-    let units = unsafe { slice::from_raw_parts(units_ptr, length) };
-    engine.set_step_units(units);
 }
 
 fn trainer_settings(
@@ -239,13 +250,16 @@ pub extern "C" fn engine_pad_load_end(ptr: *mut Engine, timbre: u8) {
     engine.pad_mut().load_end(timbre);
 }
 
+// Returns -1 when no tick fired in the last block, otherwise ((active_mask << 8) | (index & 0xFF)).
 #[no_mangle]
 pub extern "C" fn engine_get_tick(ptr: *mut Engine, out_bpm: *mut f64) -> i32 {
     if ptr.is_null() || out_bpm.is_null() { return -1; }
     let engine = unsafe { &mut *ptr };
-    let (index, bpm) = engine.tick();
-    unsafe { *out_bpm = bpm; }
-    index
+    let Some(tick) = engine.tick() else {
+        return -1;
+    };
+    unsafe { *out_bpm = tick.bpm; }
+    ((tick.active_mask as i32) << 8) | ((tick.index as i32) & 0xFF)
 }
 
 #[no_mangle]

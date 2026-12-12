@@ -1,7 +1,7 @@
 // The golden output: each scenario renders 4 s at 44100 Hz through the `extern "C"` functions alone, in the
 // worklet's 128-frame blocks, and its fingerprint must equal the one taken on the engine of commit 591f031.
 // A refactor that moves engine code must leave every sample bit for bit where it was.
-use crate::engine::Engine;
+use crate::engine::{Engine, TRACKS};
 use crate::ffi::*;
 use std::panic;
 
@@ -90,8 +90,14 @@ fn seconds(value: f32) -> usize {
     (value * SR) as usize
 }
 
-fn grid(ptr: *mut Engine, track: u32, steps: &[u8]) {
-    engine_update_grid(ptr, track, steps.as_ptr(), steps.len());
+fn commit_straight(ptr: *mut Engine, measure_length: u32, bars: u32, tracks: &[(usize, &[u8])]) {
+    let cells = (measure_length * bars) as usize;
+    let mut data = vec![0u8; cells * (TRACKS + 1)];
+    data[..cells].fill(12);
+    for &(track, steps) in tracks {
+        data[(track + 1) * cells..(track + 1) * cells + steps.len()].copy_from_slice(steps);
+    }
+    assert_eq!(engine_commit_pattern(ptr, measure_length, bars, cells, data.as_ptr(), data.len()), 1);
 }
 
 fn load_sample(ptr: *mut Engine, track: u32, left: &[f32], right: &[f32]) {
@@ -126,8 +132,7 @@ fn click_scenario(mode: u32) -> Output {
             let left = random.hit(3000, 0.8);
             let right = random.hit(3000, 0.7);
             load_sample(ptr, 0, &left, &right);
-            grid(ptr, 0, &[2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1]);
-            engine_set_measure_length(ptr, 16);
+            commit_straight(ptr, 16, 1, &[(0, &[2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1])]);
             engine_set_bpm(ptr, 137.0);
             engine_start(ptr);
         },
@@ -156,14 +161,14 @@ fn drums_output() -> Output {
                 }
             }
             engine_load_take(ptr, 2, 1, 2, std::ptr::null(), std::ptr::null(), 0); // Refused: null pointers
-            grid(ptr, 1, &[2, 0, 0, 1, 0, 0, 3, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 0, 0, 1, 0, 3, 0]);
-            grid(ptr, 2, &[0, 0, 0, 0, 2, 0, 3, 0, 0, 0, 0, 0, 1, 3, 3, 3, 0, 0, 0, 0, 2, 0, 0, 1]);
-            grid(ptr, 3, &[1, 1, 3, 1, 2, 1, 0, 1, 1, 3, 1, 1, 2, 1, 0, 0, 1, 1, 3, 1, 2, 1, 0, 1]);
-            grid(ptr, 4, &[0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
-            grid(ptr, 7, &[3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
-            grid(ptr, 12, &[0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0]);
-            engine_set_measure_length(ptr, 12);
-            engine_set_bars(ptr, 2);
+            commit_straight(ptr, 12, 2, &[
+                (1, &[2, 0, 0, 1, 0, 0, 3, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 0, 0, 1, 0, 3, 0]),
+                (2, &[0, 0, 0, 0, 2, 0, 3, 0, 0, 0, 0, 0, 1, 3, 3, 3, 0, 0, 0, 0, 2, 0, 0, 1]),
+                (3, &[1, 1, 3, 1, 2, 1, 0, 1, 1, 3, 1, 1, 2, 1, 0, 0, 1, 1, 3, 1, 2, 1, 0, 1]),
+                (4, &[0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0]),
+                (7, &[3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]),
+                (12, &[0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0]),
+            ]);
             engine_set_bpm(ptr, 151.0);
             engine_start(ptr);
         },
@@ -179,12 +184,10 @@ fn trainer_output(setup: fn(*mut Engine), cue: fn(*mut Engine)) -> Output {
     run(
         |ptr| {
             engine_set_click_mode(ptr, 0);
-            grid(ptr, 0, &[2, 0, 1, 0, 1, 0]);
-            grid(ptr, 1, &[1, 0, 0, 0, 0, 0]);
             let mut random = Lcg(99);
             let kick = random.hit(4000, 0.6);
             load_sample(ptr, 1, &kick, &kick);
-            engine_set_measure_length(ptr, 6);
+            commit_straight(ptr, 6, 1, &[(0, &[2, 0, 1, 0, 1, 0]), (1, &[1, 0, 0, 0, 0, 0])]);
             setup(ptr);
             engine_start(ptr);
         },
@@ -221,8 +224,7 @@ fn pad_output() -> Output {
                 engine_pad_load_end(ptr, timbre);
             }
             engine_set_click_mode(ptr, 0);
-            grid(ptr, 0, &[1, 0, 0, 0]);
-            engine_set_measure_length(ptr, 4);
+            commit_straight(ptr, 4, 1, &[(0, &[1, 0, 0, 0])]);
             engine_set_bpm(ptr, 110.0);
             engine_pad_set_volume(ptr, 0.85);
             pad_play(ptr, &[48, 52, 55, 59, 62], 1);

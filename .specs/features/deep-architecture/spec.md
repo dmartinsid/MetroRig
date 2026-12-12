@@ -208,7 +208,7 @@ After the layered refactor (AD-028) and the additions of Tuplets (AD-029) and mo
 | DEEP-05 | P1: Atomic Cross-Stack Engine Seam and Tick Track Bitmask | Specify | Pending |
 | DEEP-06 | P1: Atomic Cross-Stack Engine Seam and Tick Track Bitmask | Specify | Pending |
 | DEEP-07 | P1: Atomic Cross-Stack Engine Seam and Tick Track Bitmask | Specify | Pending |
-| DEEP-08 | P1: Atomic Cross-Stack Engine Seam and Tick Track Bitmask | Specify | Pending |
+| DEEP-08 | P1: Atomic Cross-Stack Engine Seam and Tick Track Bitmask | Execute | Complete |
 | DEEP-09 | P1: Atomic Cross-Stack Engine Seam and Tick Track Bitmask | Execute | Complete |
 | DEEP-10 | P1: Collapse Shallow StateManager and Heal Session Seams | Execute | Complete |
 | DEEP-11 | P1: Collapse Shallow StateManager and Heal Session Seams | Execute | Complete |
@@ -216,7 +216,7 @@ After the layered refactor (AD-028) and the additions of Tuplets (AD-029) and mo
 | DEEP-13 | P1: Collapse Shallow StateManager and Heal Session Seams | Execute | Complete |
 | DEEP-14 | P1: Deep Rust Sequencer Module | Execute | Complete |
 | DEEP-15 | P1: Deep Rust Sequencer Module | Execute | Complete |
-| DEEP-16 | P1: Deep Rust Sequencer Module | Specify | Pending |
+| DEEP-16 | P1: Deep Rust Sequencer Module | Execute | Complete |
 | DEEP-17 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Execute | Complete |
 | DEEP-18 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Execute | Complete |
 | DEEP-19 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Execute | Complete |

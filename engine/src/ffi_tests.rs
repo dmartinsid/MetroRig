@@ -12,6 +12,23 @@ struct Hit {
     pos: u64,
     step: i32,
     bpm: f64,
+    active_mask: u16,
+}
+
+fn commit_pattern(ptr: *mut Engine, measure_length: u32, bars: u32, units: &[u8], tracks: &[(usize, &[u8])]) -> u32 {
+    let cells = units.len();
+    let mut data = vec![0u8; cells * (TRACKS + 1)];
+    data[..cells].copy_from_slice(units);
+    for &(track, steps) in tracks {
+        let copy = steps.len().min(cells);
+        data[(track + 1) * cells..(track + 1) * cells + copy].copy_from_slice(&steps[..copy]);
+    }
+    engine_commit_pattern(ptr, measure_length, bars, cells, data.as_ptr(), data.len())
+}
+
+fn commit_straight(ptr: *mut Engine, measure_length: u32, bars: u32, tracks: &[(usize, &[u8])]) -> u32 {
+    let units = vec![12u8; (measure_length * bars) as usize];
+    commit_pattern(ptr, measure_length, bars, &units, tracks)
 }
 
 struct Run {
@@ -33,8 +50,7 @@ impl Run {
         engine_set_click_mode(ptr, 1);
         let impulse = [1.0f32];
         engine_load_sample(ptr, 0, impulse.as_ptr(), impulse.as_ptr(), 1);
-        engine_set_measure_length(ptr, grid.len() as u32);
-        engine_update_grid(ptr, 0, grid.as_ptr(), grid.len());
+        assert_eq!(commit_straight(ptr, grid.len() as u32, 1, &[(0, grid)]), 1);
         Run { ptr, pos: 0, hits: Vec::new() }
     }
 
@@ -52,10 +68,15 @@ impl Run {
             let block = remaining.min(BLOCK) as usize;
             engine_process(self.ptr, left.as_mut_ptr(), right.as_mut_ptr(), block);
             let mut bpm = 0.0f64;
-            let step = engine_get_tick(self.ptr, &mut bpm);
+            let packed = engine_get_tick(self.ptr, &mut bpm);
+            let (step, active_mask) = if packed < 0 {
+                (-1, 0)
+            } else {
+                (packed & 0xFF, (packed >> 8) as u16)
+            };
             for i in 0..block {
                 if left[i] != 0.0 {
-                    self.hits.push(Hit { pos: self.pos + i as u64, step, bpm });
+                    self.hits.push(Hit { pos: self.pos + i as u64, step, bpm, active_mask });
                 }
             }
             self.pos += block as u64;
@@ -1551,8 +1572,7 @@ fn test_raw_ffi() {
 fn four_bars(bpm: f64) -> Run {
     let run = Run::new(bpm, &[1; 16]);
     let grid = [1u8; 64];
-    engine_update_grid(run.ptr, 0, grid.as_ptr(), grid.len());
-    engine_set_bars(run.ptr, 4);
+    assert_eq!(commit_straight(run.ptr, 16, 4, &[(0, &grid)]), 1);
     run
 }
 
@@ -1596,12 +1616,15 @@ fn one_bar_still_wraps_at_its_length() {
 fn bars_outside_1_to_4_are_refused() {
     let run = Run::new(120.0, &[1; 16]);
     for bars in [0, 5, 128] {
-        engine_set_bars(run.ptr, bars);
+        let cells = if bars == 0 { 16 } else { (bars * 16).min(192) as usize };
+        let data = vec![12u8; cells * (TRACKS + 1)];
+        assert_eq!(engine_commit_pattern(run.ptr, 16, bars, cells, data.as_ptr(), data.len()), 0, "{} bars", bars);
         assert_eq!(unsafe { &*run.ptr }.sequencer.bars(), 1, "{} bars", bars);
     }
-    engine_set_bars(std::ptr::null_mut(), 2); // Must not crash
+    let dummy = vec![12u8; 32 * (TRACKS + 1)];
+    assert_eq!(engine_commit_pattern(std::ptr::null_mut(), 16, 2, 32, dummy.as_ptr(), dummy.len()), 0);
     for bars in 1..=4 {
-        engine_set_bars(run.ptr, bars);
+        assert_eq!(commit_straight(run.ptr, 16, bars, &[]), 1);
         assert_eq!(unsafe { &*run.ptr }.sequencer.bars(), bars as usize);
     }
 }
@@ -1611,7 +1634,7 @@ fn fewer_bars_return_a_late_step_to_the_start() {
     let run = four_bars(120.0);
     let engine = unsafe { &mut *run.ptr };
     engine.sequencer.set_step_index(40);
-    engine_set_bars(run.ptr, 2);
+    assert_eq!(commit_straight(run.ptr, 16, 2, &[]), 1);
     assert_eq!(engine.sequencer.step_index(), 0);
 }
 
@@ -1624,11 +1647,12 @@ fn holds_128_steps() {
     assert_eq!(unsafe { &*run.ptr }.sequencer.track_step(1, 191), 2);
 
     // One bar stops at 32 steps, however long the pattern may grow
-    engine_set_measure_length(run.ptr, 32);
+    assert_eq!(commit_straight(run.ptr, 32, 1, &[]), 1);
     assert_eq!(unsafe { &*run.ptr }.sequencer.measure_length(), 32);
-    engine_set_measure_length(run.ptr, 33);
+    assert_eq!(commit_straight(run.ptr, 33, 1, &[]), 0);
     assert_eq!(unsafe { &*run.ptr }.sequencer.measure_length(), 32);
 
+    engine_update_grid(run.ptr, 1, grid.as_ptr(), grid.len());
     let too_long = [0u8; 193];
     engine_update_grid(run.ptr, 1, too_long.as_ptr(), too_long.len());
     assert_eq!(unsafe { &*run.ptr }.sequencer.track_step(1, 191), 2);
@@ -1652,9 +1676,8 @@ fn smooth_trainer_ignores_bars() {
     let bpm_after = |bars: u32| {
         let mut run = Run::new(100.0, &[1; 16]);
         if bars > 1 {
-            let grid = [1u8; 64];
-            engine_update_grid(run.ptr, 0, grid.as_ptr(), grid.len());
-            engine_set_bars(run.ptr, bars);
+            let grid = vec![1u8; (bars * 16) as usize];
+            assert_eq!(commit_straight(run.ptr, 16, bars, &[(0, &grid)]), 1);
         }
         engine_set_trainer(run.ptr, true, 100.0, 200.0, 4.0, BY_BARS, 1.0, SMOOTH);
         run.play();
@@ -1717,17 +1740,14 @@ fn drum_session(ptr: *mut Engine, click_mode: u32) -> (Vec<f32>, Vec<f32>) {
         }
     }
 
-    let grids: [[u8; 16]; 5] = [
-        [2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
-        [2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 0, 3, 1, 0, 1, 0],
-        [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 3],
-        [1, 1, 3, 1, 2, 1, 0, 1, 1, 1, 3, 1, 2, 0, 0, 0],
-        [0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0],
+    let grids: [(usize, &[u8]); 5] = [
+        (0, &[2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+        (1, &[2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 0, 3, 1, 0, 1, 0]),
+        (2, &[0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 3]),
+        (3, &[1, 1, 3, 1, 2, 1, 0, 1, 1, 1, 3, 1, 2, 0, 0, 0]),
+        (4, &[0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0]),
     ];
-    for (track, grid) in grids.iter().enumerate() {
-        engine_update_grid(ptr, track as u32, grid.as_ptr(), 16);
-    }
-    engine_set_measure_length(ptr, 16);
+    assert_eq!(commit_straight(ptr, 16, 1, &grids), 1);
     engine_set_bpm(ptr, 133.3);
     engine_set_trainer(ptr, true, 133.3, 170.0, 4.0, 0, 1.0, 0);
 
@@ -1963,10 +1983,9 @@ fn set_step_units_plays_a_triplet_through_the_export() {
     // 4/4 with beat 2 a triplet: 15 cells, a click on each triplet cell
     let mut run = Run::new(120.0, &[0; 16]);
     let units: Vec<u8> = [vec![12; 4], vec![16; 3], vec![12; 8]].concat();
-    engine_set_step_units(run.ptr, units.as_ptr(), units.len());
     let mut grid = [0u8; 15];
     grid[4..7].fill(1);
-    engine_update_grid(run.ptr, 0, grid.as_ptr(), grid.len());
+    assert_eq!(commit_pattern(run.ptr, 16, 1, &units, &[(0, &grid)]), 1);
     run.play();
     run.render_hits(3);
 
@@ -1974,6 +1993,7 @@ fn set_step_units_plays_a_triplet_through_the_export() {
     for (k, hit) in run.hits.iter().take(3).enumerate() {
         assert_within_one_sample(hit.pos as f64, beat + k as f64 * beat / 3.0, "triplet cell");
         assert_eq!(hit.step, 4 + k as i32);
+        assert_eq!(hit.active_mask, 1 << 0);
     }
 }
 
@@ -1981,14 +2001,69 @@ fn set_step_units_plays_a_triplet_through_the_export() {
 fn set_step_units_refuses_bad_input_and_keeps_the_layout() {
     let run = Run::new(120.0, &[0; 16]);
     let triplet: Vec<u8> = [vec![16; 3], vec![12; 12]].concat();
-    engine_set_step_units(run.ptr, triplet.as_ptr(), triplet.len());
+    assert_eq!(commit_pattern(run.ptr, 16, 1, &triplet, &[]), 1);
     let length = |run: &Run| unsafe { &*run.ptr }.sequencer.cells();
 
-    engine_set_step_units(std::ptr::null_mut(), triplet.as_ptr(), triplet.len()); // Must not crash
-    engine_set_step_units(run.ptr, std::ptr::null(), 4);
+    let packed_triplet = vec![16u8; triplet.len() * (TRACKS + 1)];
+    assert_eq!(engine_commit_pattern(std::ptr::null_mut(), 16, 1, triplet.len(), packed_triplet.as_ptr(), packed_triplet.len()), 0);
+    assert_eq!(engine_commit_pattern(run.ptr, 16, 1, 4, std::ptr::null(), 4 * (TRACKS + 1)), 0);
+    // Wrong data_len rejected
+    assert_eq!(engine_commit_pattern(run.ptr, 16, 1, 15, packed_triplet.as_ptr(), packed_triplet.len() - 1), 0);
     let too_long = [8u8; 193];
-    engine_set_step_units(run.ptr, too_long.as_ptr(), too_long.len());
+    assert_eq!(commit_pattern(run.ptr, 16, 1, &too_long, &[]), 0);
     let short = [12u8; 15];
-    engine_set_step_units(run.ptr, short.as_ptr(), short.len());
+    assert_eq!(commit_pattern(run.ptr, 16, 1, &short, &[]), 0);
     assert_eq!(length(&run), 15);
+}
+
+#[test]
+fn deep_08_pending_tuplet_tick_reports_sounding_tracks() {
+    // Beat 2 initially plays straight sixteenths with kick (1) and closed hi-hat (3)
+    let ptr = engine_new(SR);
+    engine_set_bpm(ptr, 120.0);
+    let mut kick = [0u8; 16];
+    let mut hat = [0u8; 16];
+    kick[4..8].fill(1);
+    hat[4..8].fill(2);
+    assert_eq!(commit_straight(ptr, 16, 1, &[(1, &kick), (3, &hat)]), 1);
+    engine_start(ptr);
+
+    let mut left = [0.0f32; BLOCK as usize];
+    let mut right = [0.0f32; BLOCK as usize];
+    let mut collect_ticks = |frames: usize| -> Vec<(i32, u16)> {
+        let mut ticks = Vec::new();
+        let mut rem = frames;
+        while rem > 0 {
+            let block = rem.min(BLOCK as usize);
+            engine_process(ptr, left.as_mut_ptr(), right.as_mut_ptr(), block);
+            let mut bpm = 0.0f64;
+            let packed = engine_get_tick(ptr, &mut bpm);
+            if packed >= 0 {
+                ticks.push((packed & 0xFF, (packed >> 8) as u16));
+            }
+            rem -= block;
+        }
+        ticks
+    };
+
+    // Advance past beat 2's second sixteenth (cell 5 at ~27562 frames -> 30000 frames is mid-beat 2)
+    let before = collect_ticks(30_000);
+    assert_eq!(before.last().copied(), Some((5, (1 << 1) | (1 << 3))));
+
+    // Mid-beat re-lay of beat 2 to a triplet whose grids move hits exclusively to snare (2) and crash (8)
+    let triplet: Vec<u8> = [vec![12; 4], vec![16; 3], vec![12; 8]].concat();
+    let snare = [1u8; 15];
+    let crash = [2u8; 15];
+    assert_eq!(commit_pattern(ptr, 16, 1, &triplet, &[(2, &snare), (8, &crash)]), 1);
+
+    // Remaining cells of beat 2 (cells 6 and 7) MUST report the old sounding tracks (kick 1 + hat 3),
+    // never the pending snare/crash; once beat 2 finishes, beat 3 (cell 7 in the 15-cell layout)
+    // promotes atomically and reports snare (2) + crash (8).
+    let after = collect_ticks(40_000);
+    assert!(after.len() >= 3, "expected at least 3 ticks after commit, got {after:?}");
+    assert_eq!(after[0], (6, (1 << 1) | (1 << 3)));
+    assert_eq!(after[1], (7, (1 << 1) | (1 << 3)));
+    assert_eq!(after[2], (7, (1 << 2) | (1 << 8)));
+
+    engine_free(ptr);
 }

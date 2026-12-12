@@ -1,9 +1,9 @@
 use crate::dsp::sample::trim_onset;
 use crate::instruments::click::Click;
-use crate::instruments::drums::{Drums, DYNAMICS, HI_HAT_TRACK, OPEN_HAT_TRACK, TAKES, TRACKS};
+use crate::instruments::drums::{Drums, DYNAMICS, HI_HAT_TRACK, OPEN_HAT_TRACK, TAKES};
 use crate::instruments::pad::Pad;
 use crate::sequencer::Sequencer;
-pub use crate::sequencer::{Curve, PatternCommit, PatternError, STEPS_COUNT, StepType, TrainerSettings};
+pub use crate::sequencer::{Curve, PatternCommit, PatternError, STEPS_COUNT, StepType, TRACKS, Tick, TrainerSettings};
 
 // The pattern and the kit count the same tracks, though neither layer may name the other
 const _: () = assert!(crate::sequencer::TRACKS == crate::instruments::drums::TRACKS);
@@ -70,19 +70,6 @@ impl Engine {
         self.sequencer.restart_pattern();
     }
 
-    // Legacy split setters kept until T14 switches FFI to atomic engine_commit_pattern
-    pub fn set_measure_length(&mut self, length: usize) {
-        self.sequencer.set_measure_length(length);
-    }
-
-    pub fn set_bars(&mut self, bars: usize) {
-        self.sequencer.set_bars(bars);
-    }
-
-    pub fn set_step_units(&mut self, units: &[u8]) {
-        self.sequencer.set_step_units(units);
-    }
-
     pub fn set_click_mode(&mut self, mode: u32) {
         self.click.set_mode(mode);
     }
@@ -91,12 +78,9 @@ impl Engine {
         &mut self.pad
     }
 
-    // The step that sounded in the last block (-1 if none) and the tempo it sounded at
-    pub fn tick(&self) -> (i32, f64) {
-        match self.sequencer.last_tick() {
-            Some(tick) => (tick.index as i32, tick.bpm),
-            None => (-1, self.sequencer.bpm()),
-        }
+    // The tick that sounded in the last block, if any
+    pub fn tick(&self) -> Option<Tick> {
+        self.sequencer.last_tick()
     }
 
     // A preset load: the old Trainer stops now, and its counters go with it.
@@ -222,7 +206,7 @@ mod tests {
 
         engine.trigger_step();
         assert_eq!(engine.sequencer.bpm(), 125.0);
-        assert_eq!(engine.tick().1, 125.0);
+        assert_eq!(engine.tick().unwrap().bpm, 125.0);
 
         for _ in 0..31 {
             engine.trigger_step();
@@ -257,7 +241,7 @@ mod tests {
         let mut single_r = vec![0.0f32; 1];
         engine.fill_buffers(&mut single_l, &mut single_r);
         assert_eq!(engine.sequencer.bpm(), 125.0);
-        assert_eq!(engine.tick().0, 0);
+        assert_eq!(engine.tick().unwrap().index, 0);
     }
 
     #[test]
@@ -277,7 +261,9 @@ mod tests {
     fn test_measure_length_looping() {
         let mut engine = Engine::new(44100.0);
         engine.start();
-        engine.set_measure_length(12);
+        let units = [12u8; 12];
+        let silent = [0u8; 12];
+        engine.commit_pattern(PatternCommit { measure_length: 12, bars: 1, step_units: &units, grids: [&silent; TRACKS] }).unwrap();
 
         for _ in 0..11 {
             engine.trigger_step();
@@ -292,7 +278,9 @@ mod tests {
     fn test_measure_total_duration_no_drift() {
         for length in [12, 15, 16, 20] {
             let mut engine = Engine::new(44100.0);
-            engine.set_measure_length(length);
+            let units = vec![12u8; length];
+            let silent = vec![0u8; length];
+            engine.commit_pattern(PatternCommit { measure_length: length, bars: 1, step_units: &units, grids: [silent.as_slice(); TRACKS] }).unwrap();
             engine.start();
 
             let mut total_limit = 0.0;
