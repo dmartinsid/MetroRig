@@ -115,6 +115,7 @@ T18 → T19
 
 ### T2: Build deep immutable Pattern module and remove pre-AD-029 helpers
 
+**Status**: ✅ Complete
 **What**: Implement pure immutable `normalizePattern`, `editCell`, `changeTimeSignature`, `applyGroove`, `extractGroove`, and `readBar` in `src/domain/pattern.ts` enforcing 13-track alignment and single straight-`beatCells` cleanup; delete dead pre-AD-029 exports (`barOfStep`, `stepInBar`, `barSteps`, `writeBar`, `applyFigure`, `fitBar`, `patternLength`); delegate `src/domain/preset.ts` layout/bar/kit repair to `normalizePattern`; migrate `tests/pattern.test.ts`, `tests/bars.test.ts`, and `tests/preset.test.ts`.
 **Where**: `src/domain/pattern.ts`
 **Depends on**: T1
@@ -123,12 +124,12 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `normalizePattern`, `editCell`, `changeTimeSignature`, `applyGroove`, `extractGroove`, and `readBar` never mutate input objects/arrays
-- [ ] Every returned pattern holds all 13 `TRACKS` aligned to `patternCells` and omits `beatCells` whenever every beat is straight
-- [ ] `barOfStep`, `stepInBar`, `barSteps`, `writeBar`, `applyFigure`, `fitBar`, and `patternLength` are removed
-- [ ] `src/domain/preset.ts` delegates layout/bar/kit validation to `normalizePattern` without duplicating `beatCells` cleanup
-- [ ] Gate check passes: `npx vitest run`
-- [ ] Test count: `tests/pattern.test.ts`, `tests/bars.test.ts`, and `tests/preset.test.ts` cover every transformation, edge case, and immutability invariant
+- [x] `normalizePattern`, `editCell`, `changeTimeSignature`, `applyGroove`, `extractGroove`, and `readBar` never mutate input objects/arrays
+- [x] Every returned pattern holds all 13 `TRACKS` aligned to `patternCells` and omits `beatCells` whenever every beat is straight
+- [x] `barOfStep`, `stepInBar`, `barSteps`, `writeBar`, `applyFigure`, `fitBar`, and `patternLength` are removed
+- [x] `src/domain/preset.ts` delegates layout/bar/kit validation to `normalizePattern` without duplicating `beatCells` cleanup
+- [x] Gate check passes: `npx vitest run`
+- [x] Test count: `tests/pattern.test.ts`, `tests/bars.test.ts`, and `tests/preset.test.ts` cover every transformation, edge case, and immutability invariant
 
 **Tests**: unit
 **Gate**: quick

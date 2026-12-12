@@ -4,7 +4,7 @@ import { TRACKS, nextStepValue } from '../domain/kit';
 import { barBeatCells, barCells, barOffset, isTupletSignature, locateCell, patternCells, setBeatCells } from '../domain/layout';
 import { measureLengthFor, timeSignatureOf } from '../domain/meter';
 import { createTrackMix, toggleMute, toggleSolo, type TrackMix } from '../domain/mix';
-import { FIGURES, applyFigureAt, barCount, fitBar } from '../domain/pattern';
+import { FIGURES, applyFigureAt, barCount } from '../domain/pattern';
 import { completeKit, normalizePreset, startBpmFor, type CustomGroove, type Preset, type StoredPreset, type TrainerSettings, type ViewMode } from '../domain/preset';
 import { songToPreset, type Song } from '../domain/songs';
 import { steppedBpm, tempoKeyStep, typesText, type KeyTarget, type TempoStep } from '../domain/tempo';
@@ -343,7 +343,8 @@ export class Session {
       else preset.beatCells = [beats];
     } else {
       for (const { id: trackId } of TRACKS) {
-        preset.gridData[trackId] = fitBar(preset.gridData[trackId] || [], 0, oldLength, measureLength);
+        const bar0 = (preset.gridData[trackId] || []).slice(0, oldLength);
+        preset.gridData[trackId] = Array.from({ length: measureLength }, (_, step) => bar0[step] ?? 0);
       }
     }
 
