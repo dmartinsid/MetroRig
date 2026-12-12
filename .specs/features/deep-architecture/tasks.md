@@ -140,6 +140,7 @@ T18 → T19
 
 ### T3: Delegate Session pattern mutations to the deep Pattern module
 
+**Status**: ✅ Complete
 **What**: Replace raw grid, meter, figure, and groove manipulation in `src/app/session.ts` (`setTimeSignature`, `editStep`, `applyGroove`, `saveGroove`, `savePreset`) with calls to `changeTimeSignature`, `editCell`, `applyGroove`, `extractGroove`, and `normalizePattern`, eliminating `JSON.stringify(beatCells)` and synthetic groove layout objects; update `tests/app/session.test.ts`.
 **Where**: `src/app/session.ts`
 **Depends on**: T2
@@ -148,11 +149,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/app/session.ts` contains zero `JSON.stringify` calls on `beatCells` and zero synthetic groove layout objects
-- [ ] `setTimeSignature` returns `'unchanged'` / `'too-long'` / `'declined'` / `'changed'` using speculative `changeTimeSignature` before `dialogs.confirm`
-- [ ] `editStep` routes `syncLayout` vs `sendTrack` strictly from `editCell(...).layoutChanged`
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: all `tests/app/session.test.ts` and `tests/app.test.ts` cases pass
+- [x] `src/app/session.ts` contains zero `JSON.stringify` calls on `beatCells` and zero synthetic groove layout objects
+- [x] `setTimeSignature` returns `'unchanged'` / `'too-long'` / `'declined'` / `'changed'` using speculative `changeTimeSignature` before `dialogs.confirm`
+- [x] `editStep` routes `syncLayout` vs `sendTrack` strictly from `editCell(...).layoutChanged`
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: all `tests/app/session.test.ts` and `tests/app.test.ts` cases pass
 
 **Tests**: unit
 **Gate**: full
