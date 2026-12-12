@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Session } from '../../src/app/session';
-import { StateManager } from '../../src/app/stateManager';
 import type { EnginePort } from '../../src/app/ports';
 import type { Database } from '../../src/storage/database';
 import type { PreferenceKey, PreferenceStore } from '../../src/storage/preferences';
-import type { CustomGroove, PracticeLog, Preset, TrainerSettings } from '../../src/domain/preset';
+import type { CustomGroove, Preset, TrainerSettings } from '../../src/domain/preset';
 import { FACTORY_PRESETS } from '../../src/data/factory';
 import { SONGS, songToPreset } from '../../src/domain/songs';
 import { FIGURES } from '../../src/domain/pattern';
@@ -61,11 +60,8 @@ class FakeEngine extends EventTarget implements EnginePort {
 class MemoryDatabase implements Database {
   presets = new Map<string, Preset>();
   grooves = new Map<string, CustomGroove>();
-  logs: PracticeLog[] = [];
   async savePreset(preset: Preset) { this.presets.set(preset.id, structuredClone(preset)); }
   async getAllPresets() { return [...this.presets.values()].map(preset => structuredClone(preset)); }
-  async logPracticeSession(log: PracticeLog) { this.logs.push(log); }
-  async getPracticeLogs() { return [...this.logs]; }
   async saveGroove(groove: CustomGroove) { this.grooves.set(groove.id, structuredClone(groove)); }
   async getAllGrooves() { return [...this.grooves.values()]; }
 }
@@ -83,7 +79,7 @@ function setup({ confirm = true, assetBase }: { confirm?: boolean; assetBase?: s
   const questions: string[] = [];
   const session = new Session({
     engine,
-    state: new StateManager(database, prefs),
+    database,
     prefs,
     dialogs: { confirm: message => { questions.push(message); return confirm; } },
     wasmUrl: '/engine.wasm',
@@ -1083,7 +1079,7 @@ describe('Session', () => {
     // A page reload: a new Session over the same storage
     const prefs = new MemoryPreferences();
     const reloaded = new Session({
-      engine: new FakeEngine(), state: new StateManager(first.database, prefs), prefs,
+      engine: new FakeEngine(), database: first.database, prefs,
       dialogs: { confirm: () => true }, wasmUrl: '/engine.wasm', workletUrl: '/worklet.js',
     });
     const [stored] = await reloaded.userPresets();

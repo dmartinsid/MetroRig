@@ -18,13 +18,13 @@ import {
 import { completeKit, normalizePreset, startBpmFor, type CustomGroove, type Preset, type StoredPreset, type TrainerSettings, type ViewMode } from '../domain/preset';
 import { songToPreset, type Song } from '../domain/songs';
 import { steppedBpm, tempoKeyStep, typesText, type KeyTarget, type TempoStep } from '../domain/tempo';
-import { FACTORY_GROOVES, GENRE_PRESETS, SIGNATURE_PRESETS, SPEED_TRAINER_PRESETS } from '../data/factory';
+import { FACTORY_GROOVES, FACTORY_PRESETS, GENRE_PRESETS, SIGNATURE_PRESETS, SPEED_TRAINER_PRESETS } from '../data/factory';
 import type { TickDetail } from '../audio/MetronomeNode';
 import { VisualScheduler } from '../audio/visualSync';
+import type { Database } from '../storage/database';
 import { Improv } from './improv';
 import { factoryGroove, factoryPreset, parseSource, song as findSong } from './library';
 import type { Dialogs, EnginePort, Preferences, SessionChange } from './ports';
-import type { StateManager } from './stateManager';
 import { Transport } from './transport';
 
 export type Figure = typeof FIGURES[number];
@@ -54,7 +54,7 @@ export type TimeSignatureResult = 'changed' | 'too-long' | 'declined' | 'unchang
 
 export interface SessionOptions {
   engine: EnginePort;
-  state: StateManager;
+  database: Database;
   prefs: Preferences;
   dialogs: Dialogs;
   wasmUrl: string; // From the site root, placed under assetBase
@@ -62,16 +62,24 @@ export interface SessionOptions {
   assetBase?: string; // Where the site is served from, `/` by default
 }
 
+const VIEW_MODES: readonly ViewMode[] = ['stadium', 'editor', 'grooves', 'improv'];
+
 // Every rule the page runs, behind the commands the screens call. The engine and the storage come in as arguments
 export class Session {
   private engine: EnginePort;
-  private state: StateManager;
+  private database: Database;
   private prefs: Preferences;
   private dialogs: Dialogs;
   private transport: Transport;
   readonly improv: Improv;
   private visualScheduler = new VisualScheduler();
   private listeners = new Set<(change: SessionChange) => void>();
+
+  // A normalized copy of the factory 4/4 Metronome, so edits never reach the factory list
+  private _preset: Preset = normalizePreset(FACTORY_PRESETS[0]);
+  // Stadium opens a first visit (AD-030); a saved screen wins
+  private _view: ViewMode = 'stadium';
+  private _isPlaying = false;
 
   readonly mix: TrackMix = createTrackMix();
   figure: Figure | null = null; // Stamped by grid clicks; null toggles single steps
@@ -100,16 +108,18 @@ export class Session {
   readonly trainerPresets = SPEED_TRAINER_PRESETS;
   readonly factoryGrooves = FACTORY_GROOVES;
 
-  constructor({ engine, state, prefs, dialogs, wasmUrl, workletUrl, assetBase = '/' }: SessionOptions) {
+  constructor({ engine, database, prefs, dialogs, wasmUrl, workletUrl, assetBase = '/' }: SessionOptions) {
     this.engine = engine;
-    this.state = state;
+    this.database = database;
     this.prefs = prefs;
     this.dialogs = dialogs;
+    const storedMode = prefs.get('viewMode');
+    if (storedMode && VIEW_MODES.includes(storedMode as ViewMode)) this._view = storedMode as ViewMode;
     this.clickSound = prefs.get('clickSound') || 'digital';
     const asset = (path: string) => withBase(assetBase, path);
     this.transport = new Transport(engine, { wasmUrl: asset(wasmUrl), workletUrl }, {
       asset,
-      preset: () => this.state.activePreset,
+      preset: () => this._preset,
       mix: this.mix,
       clickSound: () => this.clickSound,
       padVolume: () => this.improv.padVolume,
@@ -127,15 +137,15 @@ export class Session {
   }
 
   get preset(): Preset {
-    return this.state.activePreset;
+    return this._preset;
   }
 
   get isPlaying(): boolean {
-    return this.state.isPlaying;
+    return this._isPlaying;
   }
 
   get view(): ViewMode {
-    return this.state.activeViewMode;
+    return this._view;
   }
 
   get isAudioInit(): boolean {
@@ -171,11 +181,11 @@ export class Session {
   // --- Transport ---
 
   togglePlay(): void {
-    this.isStarting = !this.state.isPlaying;
+    this.isStarting = !this._isPlaying;
     this.transport.initAudio().then(() => {
-      if (this.state.isPlaying) {
+      if (this._isPlaying) {
         this.engine.stop();
-        this.state.isPlaying = false;
+        this._isPlaying = false;
         this.rampedBpm = null; // The next Play starts from the preset
         this.lastTick = null; // Nor is this run's last tempo the next run's
         this.visualScheduler.cancelAll();
@@ -187,10 +197,10 @@ export class Session {
         this.viewBar = 0; // A bar pressed while stopped gives way to the first bar in play
         this.transport.syncAudioSettings();
         this.engine.start();
-        this.state.isPlaying = true;
+        this._isPlaying = true;
       }
       this.emit('playback');
-      if (this.state.isPlaying) this.startPracticeTimer();
+      if (this._isPlaying) this.startPracticeTimer();
     }).finally(() => {
       this.isStarting = false;
     });
@@ -215,7 +225,7 @@ export class Session {
   // Draws one tick once its sound has left the device
   private onTick(detail: TickDetail) {
     // Ticks still in flight after stop must not restart anything
-    if (!this.state.isPlaying) return;
+    if (!this._isPlaying) return;
     // The engine may not have taken a shorter pattern yet
     const located = locateCell(this.preset, detail.beatIndex);
     if (!located) return;
@@ -281,7 +291,8 @@ export class Session {
   }
 
   setView(mode: ViewMode) {
-    this.state.setViewMode(mode);
+    this._view = mode;
+    this.prefs.set('viewMode', mode);
     this.emit('view');
     if (mode === 'improv') this.improv.loadSelectedTimbre();
   }
@@ -313,7 +324,7 @@ export class Session {
 
   private replacePattern(pattern: Pattern) {
     const { beatCells: _oldBeatCells, ...rest } = this.preset;
-    this.state.activePreset = { ...rest, ...pattern };
+    this._preset = { ...rest, ...pattern };
   }
 
   setTimeSignature(num: number, den: number): TimeSignatureResult {
@@ -385,7 +396,7 @@ export class Session {
   // During playback a running Trainer takes the change on beat 1
   setTrainer(settings: TrainerSettings) {
     // A disable keeps the engine's live tempo (syncPlaybackSettings sends no BPM), so steps start from where the ramp got to
-    const ramping = this.state.isPlaying && this.preset.trainerSettings.enabled;
+    const ramping = this._isPlaying && this.preset.trainerSettings.enabled;
     if (settings.enabled) this.rampedBpm = null;
     else if (ramping) this.rampedBpm = this.lastTick ? Number(this.lastTick.currentBpm) : startBpmFor(this.preset);
     this.preset.trainerSettings = settings;
@@ -410,7 +421,7 @@ export class Session {
         return false;
       }
     } else if (source?.kind === 'user') {
-      this.state.getAllPresets().then(userPresets => {
+      this.database.getAllPresets().then(userPresets => {
         const p = userPresets.find(up => up.id === source.id);
         if (p) this.applyPreset(p);
       });
@@ -421,7 +432,7 @@ export class Session {
   private applyPreset(storedPreset: StoredPreset) {
     this.visualScheduler.cancelAll(); // Ticks of the previous preset must not overwrite this one
     const preset = completeKit(normalizePreset(storedPreset));
-    this.state.activePreset = preset;
+    this._preset = preset;
     this.rampedBpm = null;
     this.lastTick = null; // The engine jumps to this preset's start tempo
     this.viewBar = 0;
@@ -431,7 +442,7 @@ export class Session {
 
     this.transport.syncAudioSettings();
     // A pattern of 4 bars starts from its first bar, without touching the pulse
-    if (this.transport.isAudioInit && this.state.isPlaying && barCount(preset) > 1) this.engine.restartPattern();
+    if (this.transport.isAudioInit && this._isPlaying && barCount(preset) > 1) this.engine.restartPattern();
 
     this.hasUnsavedEdits = false;
     this.selectedPresetValue = this.selectorValue;
@@ -452,8 +463,8 @@ export class Session {
       trainerSettings: structuredClone(preset.trainerSettings),
     };
 
-    return this.state.savePreset(newPreset).then(() => {
-      this.state.activePreset = newPreset;
+    return this.database.savePreset(newPreset).then(() => {
+      this._preset = newPreset;
       this.hasUnsavedEdits = false;
       this.selectedPresetValue = `user:${id}`;
       this.selectorValue = this.selectedPresetValue;
@@ -462,7 +473,7 @@ export class Session {
   }
 
   userPresets(): Promise<Preset[]> {
-    return this.state.getAllPresets();
+    return this.database.getAllPresets();
   }
 
   isSongLoaded(song: Song): boolean {
@@ -481,7 +492,7 @@ export class Session {
   playSong(song: Song) {
     const loaded = this.isSongLoaded(song);
     if (!this.useSong(song)) return;
-    if (loaded || !(this.state.isPlaying || this.isStarting)) this.togglePlay(); // Playing another song carries on at its tempo
+    if (loaded || !(this._isPlaying || this.isStarting)) this.togglePlay(); // Playing another song carries on at its tempo
   }
 
   // Writes a groove's drum tracks over the bar on view. In /4 beat n of the bar takes the kind and hits of groove
@@ -502,7 +513,7 @@ export class Session {
       const g = factoryGroove(source.id);
       if (g) applyPattern({ measureLength: g.length, gridData: g.tracks });
     } else if (source?.kind === 'user') {
-      this.state.getAllGrooves().then(grooves => {
+      this.database.getAllGrooves().then(grooves => {
         const g = grooves.find(ug => ug.id === source.id);
         if (g) applyPattern({ measureLength: g.measureLength, gridData: g.gridData, beatCells: g.beatCells });
       });
@@ -520,10 +531,10 @@ export class Session {
       gridData: groove.gridData as Record<number, number[]>,
       ...(groove.beatCells ? { beatCells: [...groove.beatCells] } : {}),
     };
-    return this.state.saveGroove(newGroove);
+    return this.database.saveGroove(newGroove);
   }
 
   userGrooves(): Promise<CustomGroove[]> {
-    return this.state.getAllGrooves();
+    return this.database.getAllGrooves();
   }
 }

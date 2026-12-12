@@ -255,12 +255,12 @@ describe('Integration Test', () => {
   });
 });
 
-import { StateManager } from '../src/app/stateManager';
+import { openDatabase } from '../src/storage/database';
 
-describe('StateManager IndexedDB Upgrade', () => {
-  it('should initialize StateManager and allow saving custom grooves', async () => {
-    const manager = new StateManager();
-    expect(manager).toBeDefined();
+describe('Database IndexedDB Upgrade', () => {
+  it('should initialize Database and allow saving custom grooves', async () => {
+    const database = openDatabase();
+    expect(database).toBeDefined();
 
     const testGroove = {
       id: 'test-groove',
@@ -274,15 +274,15 @@ describe('StateManager IndexedDB Upgrade', () => {
     };
 
     // Save groove (should resolve even if IDB fallback is active)
-    await expect(manager.saveGroove(testGroove)).resolves.not.toThrow();
+    await expect(database.saveGroove(testGroove)).resolves.not.toThrow();
 
     // Get all grooves
-    const grooves = await manager.getAllGrooves();
+    const grooves = await database.getAllGrooves();
     expect(Array.isArray(grooves)).toBe(true);
   });
 });
 
-// In-memory stand-in for the browser database, so the real StateManager reads and writes it
+// In-memory stand-in for the browser database, so the real Database reads and writes it
 function fakeIndexedDB(presets: any[]) {
   const stores: Record<string, Map<string, any>> = {
     presets: new Map(presets.map(preset => [preset.id, preset])),
