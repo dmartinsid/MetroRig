@@ -9,7 +9,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `.specs/features/deep-architecture/design.md`
-**Status**: Approved
+**Status**: In Progress
 **Approved**: 2026-12-12 - user: "aprovo e vamos de subagents"
 **Build**: `npm run build`
 **Run rust**: `cargo test --manifest-path engine/Cargo.toml`
@@ -91,6 +91,7 @@ T18 → T19
 
 ### T1: Tighten meter and beat-cell geometry kernel
 
+**Status**: ✅ Complete
 **What**: Remove the legacy numeric overload of `isSustainedStep` in `src/domain/meter.ts` (keeping only `beatCells: readonly number[]`) and extend `src/domain/layout.ts` with `span` on `locateCell`, straight-baseline beat-cell lookup, and immutable beat-re-lay helpers; update `tests/meter.test.ts` and `tests/layout.test.ts`.
 **Where**: `src/domain/layout.ts`
 **Depends on**: None
@@ -99,11 +100,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/domain/layout.ts` stays present and exports `locateCell` with `span: readonly [number, number]` and straight-baseline query
-- [ ] `isSustainedStep` in `src/domain/meter.ts` accepts only `beatCells: readonly number[]` (legacy numeric overload removed)
-- [ ] All callers of `isSustainedStep` pass `beatCells` arrays
-- [ ] Gate check passes: `npx vitest run`
-- [ ] Test count: all existing JS test suites pass with migrated `meter` and `layout` tests
+- [x] `src/domain/layout.ts` stays present and exports `locateCell` with `span: readonly [number, number]` and straight-baseline query
+- [x] `isSustainedStep` in `src/domain/meter.ts` accepts only `beatCells: readonly number[]` (legacy numeric overload removed)
+- [x] All callers of `isSustainedStep` pass `beatCells` arrays
+- [x] Gate check passes: `npx vitest run`
+- [x] Test count: all existing JS test suites pass with migrated `meter` and `layout` tests
 
 **Tests**: unit
 **Gate**: quick
@@ -613,5 +614,5 @@ Proof: run mobile | ✓ tests/mobile/phone.test.ts
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** none
+**Dispatched:** Batch 1 (Phases 1-2: T1-T8) at 2709c3e
 **Walked:** none

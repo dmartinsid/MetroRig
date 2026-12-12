@@ -109,9 +109,9 @@ describe('Rhythmic figures', () => {
 
   it('should sustain the eighth of a gallop but not a lone quarter', () => {
     const steps = [1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    expect(isSustainedStep(steps, 1, 16, 4)).toBe(true);
-    expect(isSustainedStep(steps, 5, 16, 4)).toBe(false);
-    expect(isSustainedStep(steps, 2, 16, 4)).toBe(false);
+    expect(isSustainedStep(steps, 1, [4, 4, 4, 4])).toBe(true);
+    expect(isSustainedStep(steps, 5, [4, 4, 4, 4])).toBe(false);
+    expect(isSustainedStep(steps, 2, [4, 4, 4, 4])).toBe(false);
   });
 });
 
