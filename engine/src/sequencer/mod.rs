@@ -64,10 +64,12 @@ impl Sequencer {
         self.playing = false;
     }
 
+    #[cfg(test)]
     pub fn is_playing(&self) -> bool {
         self.playing
     }
 
+    #[cfg(test)]
     pub fn bpm(&self) -> f64 {
         self.clock.bpm()
     }

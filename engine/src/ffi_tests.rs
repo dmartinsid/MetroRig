@@ -477,7 +477,7 @@ fn onset_03_silent_sample_unchanged() {
     engine_load_sample(run.ptr, 1, silence.as_ptr(), silence.as_ptr(), silence.len());
 
     let engine = unsafe { &*run.ptr };
-    let stored = engine.drums.sample(1).unwrap();
+    let stored = engine.drums().sample(1).unwrap();
     assert_eq!(stored.left_channel, silence);
     assert_eq!(stored.right_channel, silence);
 }
@@ -845,7 +845,7 @@ fn train_18_preset_counts_a_full_bar() {
 }
 
 fn live_bpm(run: &Run) -> f64 {
-    unsafe { (*run.ptr).sequencer.bpm() }
+    unsafe { (*run.ptr).sequencer().bpm() }
 }
 
 #[test]
@@ -933,7 +933,7 @@ fn train_unknown_mode_keeps_active_settings() {
     engine_set_trainer(run.ptr, true, 100.0, 160.0, 5.0, BY_BARS, 1.0, STEPPED);
     engine_set_trainer(run.ptr, true, 90.0, 150.0, 2.0, 2, 1.0, STEPPED);
     engine_replace_trainer(run.ptr, true, 90.0, 150.0, 2.0, BY_BARS, 1.0, 2);
-    let trainer = unsafe { (*run.ptr).sequencer.trainer_settings() };
+    let trainer = unsafe { (*run.ptr).sequencer().trainer_settings() };
     assert_eq!(trainer.start_bpm, 100.0);
     assert_eq!(trainer.target_bpm, 160.0);
     assert_eq!(trainer.increment, 5.0);
@@ -1473,7 +1473,7 @@ fn hk_07_a_finished_voice_adds_nothing() {
         engine_start(run.ptr);
         let (left, right) = stereo_output(run.ptr, hit + 1000);
         assert_eq!(*sounding_frames(&left, &right).last().unwrap(), frames - 1);
-        assert!(!unsafe { &*run.ptr }.drums.is_any_fading());
+        assert!(!unsafe { &*run.ptr }.drums().is_any_fading());
     }
 }
 
@@ -1506,9 +1506,9 @@ fn hk_07_stop_and_play_clear_the_fade() {
         let run = replaced_take(SR, 2 * hit);
         engine_start(run.ptr);
         stereo_output(run.ptr, hit + 10);
-        assert!(unsafe { &*run.ptr }.drums.is_fading(2));
+        assert!(unsafe { &*run.ptr }.drums().is_fading(2));
         act(run.ptr);
-        unsafe { &*run.ptr }.drums.is_fading(2)
+        unsafe { &*run.ptr }.drums().is_fading(2)
     };
     assert!(!fading_after(engine_stop));
     assert!(!fading_after(engine_start));
@@ -1519,7 +1519,7 @@ fn a_take_trims_its_onset_like_a_sample() {
     let run = Run::new(120.0, &[0; 16]);
     let take = [0.0f32, 0.001, 0.5, 1.0];
     engine_load_take(run.ptr, 2, 1, 0, take.as_ptr(), take.as_ptr(), take.len());
-    let stored = unsafe { &*run.ptr }.drums.take(2, 1, 0).unwrap();
+    let stored = unsafe { &*run.ptr }.drums().take(2, 1, 0).unwrap();
     assert_eq!(stored.left_channel, vec![0.5, 1.0]);
     assert_eq!(stored.right_channel, vec![0.5, 1.0]);
 }
@@ -1534,7 +1534,7 @@ fn a_take_outside_the_bank_is_refused() {
     engine_load_take(std::ptr::null_mut(), 1, 0, 0, take.as_ptr(), take.as_ptr(), 1);
     engine_load_take(run.ptr, 1, 0, 0, std::ptr::null(), take.as_ptr(), 1);
     engine_load_take(run.ptr, 1, 0, 0, take.as_ptr(), std::ptr::null(), 1);
-    assert!(!unsafe { &*run.ptr }.drums.has_any_take());
+    assert!(!unsafe { &*run.ptr }.drums().has_any_take());
 }
 
 #[test]
@@ -1619,13 +1619,13 @@ fn bars_outside_1_to_4_are_refused() {
         let cells = if bars == 0 { 16 } else { (bars * 16).min(192) as usize };
         let data = vec![12u8; cells * (TRACKS + 1)];
         assert_eq!(engine_commit_pattern(run.ptr, 16, bars, cells, data.as_ptr(), data.len()), 0, "{} bars", bars);
-        assert_eq!(unsafe { &*run.ptr }.sequencer.bars(), 1, "{} bars", bars);
+        assert_eq!(unsafe { &*run.ptr }.sequencer().bars(), 1, "{} bars", bars);
     }
     let dummy = vec![12u8; 32 * (TRACKS + 1)];
     assert_eq!(engine_commit_pattern(std::ptr::null_mut(), 16, 2, 32, dummy.as_ptr(), dummy.len()), 0);
     for bars in 1..=4 {
         assert_eq!(commit_straight(run.ptr, 16, bars, &[]), 1);
-        assert_eq!(unsafe { &*run.ptr }.sequencer.bars(), bars as usize);
+        assert_eq!(unsafe { &*run.ptr }.sequencer().bars(), bars as usize);
     }
 }
 
@@ -1633,9 +1633,9 @@ fn bars_outside_1_to_4_are_refused() {
 fn fewer_bars_return_a_late_step_to_the_start() {
     let run = four_bars(120.0);
     let engine = unsafe { &mut *run.ptr };
-    engine.sequencer.set_step_index(40);
+    engine.sequencer_mut().set_step_index(40);
     assert_eq!(commit_straight(run.ptr, 16, 2, &[]), 1);
-    assert_eq!(engine.sequencer.step_index(), 0);
+    assert_eq!(engine.sequencer().step_index(), 0);
 }
 
 #[test]
@@ -1644,18 +1644,18 @@ fn holds_128_steps() {
     let mut grid = [0u8; 192];
     grid[191] = 2;
     engine_update_grid(run.ptr, 1, grid.as_ptr(), grid.len());
-    assert_eq!(unsafe { &*run.ptr }.sequencer.track_step(1, 191), 2);
+    assert_eq!(unsafe { &*run.ptr }.sequencer().track_step(1, 191), 2);
 
     // One bar stops at 32 steps, however long the pattern may grow
     assert_eq!(commit_straight(run.ptr, 32, 1, &[]), 1);
-    assert_eq!(unsafe { &*run.ptr }.sequencer.measure_length(), 32);
+    assert_eq!(unsafe { &*run.ptr }.sequencer().measure_length(), 32);
     assert_eq!(commit_straight(run.ptr, 33, 1, &[]), 0);
-    assert_eq!(unsafe { &*run.ptr }.sequencer.measure_length(), 32);
+    assert_eq!(unsafe { &*run.ptr }.sequencer().measure_length(), 32);
 
     engine_update_grid(run.ptr, 1, grid.as_ptr(), grid.len());
     let too_long = [0u8; 193];
     engine_update_grid(run.ptr, 1, too_long.as_ptr(), too_long.len());
-    assert_eq!(unsafe { &*run.ptr }.sequencer.track_step(1, 191), 2);
+    assert_eq!(unsafe { &*run.ptr }.sequencer().track_step(1, 191), 2);
 }
 
 #[test]
@@ -1896,7 +1896,7 @@ fn pad_29_silent_pad_changes_nothing() {
         engine_pad_set_volume(played, 1.0);
         engine_pad_stop(played);
         let mut tail_seconds = 0;
-        while !unsafe { &*played }.pad.is_silent() {
+        while !unsafe { &*played }.pad().is_silent() {
             stereo_output(played, SR as usize);
             tail_seconds += 1;
             assert!(tail_seconds < 60, "the tail never ended");
@@ -1935,11 +1935,11 @@ fn tim_45_timbre_leaves_the_drums_alone() {
             let played = engine_new(SR);
             engine_pad_load(played, timbre, 48, 0, 3999, file.as_ptr(), file.as_ptr(), file.len());
             engine_pad_play(played, 24, 36, 48, 52, 55, 59, 62, 7, timbre);
-            assert_eq!(unsafe { &*played }.pad.is_silent(), false);
+            assert_eq!(unsafe { &*played }.pad().is_silent(), false);
             stereo_output(played, FADED_IN);
             engine_pad_stop(played);
             let mut tail_seconds = 0;
-            while !unsafe { &*played }.pad.is_silent() {
+            while !unsafe { &*played }.pad().is_silent() {
                 stereo_output(played, SR as usize);
                 tail_seconds += 1;
                 assert!(tail_seconds < 60, "the tail never ended");
@@ -1954,7 +1954,7 @@ fn tim_45_timbre_leaves_the_drums_alone() {
     // A timbre outside the list is refused, and leaves the pad as silent as it was
     let ptr = engine_new(SR);
     engine_pad_play(ptr, 48, 52, 55, 0, 0, 0, 0, 3, TIMBRES);
-    assert!(unsafe { &*ptr }.pad.is_silent());
+    assert!(unsafe { &*ptr }.pad().is_silent());
     engine_free(ptr);
 }
 
@@ -2002,7 +2002,7 @@ fn set_step_units_refuses_bad_input_and_keeps_the_layout() {
     let run = Run::new(120.0, &[0; 16]);
     let triplet: Vec<u8> = [vec![16; 3], vec![12; 12]].concat();
     assert_eq!(commit_pattern(run.ptr, 16, 1, &triplet, &[]), 1);
-    let length = |run: &Run| unsafe { &*run.ptr }.sequencer.cells();
+    let length = |run: &Run| unsafe { &*run.ptr }.sequencer().cells();
 
     let packed_triplet = vec![16u8; triplet.len() * (TRACKS + 1)];
     assert_eq!(engine_commit_pattern(std::ptr::null_mut(), 16, 1, triplet.len(), packed_triplet.as_ptr(), packed_triplet.len()), 0);

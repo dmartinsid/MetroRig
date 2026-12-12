@@ -9,10 +9,10 @@ pub use crate::sequencer::{Curve, PatternCommit, PatternError, STEPS_COUNT, Step
 const _: () = assert!(crate::sequencer::TRACKS == crate::instruments::drums::TRACKS);
 
 pub struct Engine {
-    pub(crate) sequencer: Sequencer,
-    pub(crate) click: Click,
-    pub(crate) drums: Drums,
-    pub(crate) pad: Pad,
+    sequencer: Sequencer,
+    click: Click,
+    drums: Drums,
+    pad: Pad,
 }
 
 impl Engine {
@@ -133,6 +133,26 @@ impl Engine {
     pub(crate) fn trigger_step(&mut self) {
         let step = self.sequencer.trigger_step();
         Self::trigger_instruments(&mut self.click, &mut self.drums, &step.velocities);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sequencer(&self) -> &Sequencer {
+        &self.sequencer
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sequencer_mut(&mut self) -> &mut Sequencer {
+        &mut self.sequencer
+    }
+
+    #[cfg(test)]
+    pub(crate) fn drums(&self) -> &Drums {
+        &self.drums
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pad(&self) -> &Pad {
+        &self.pad
     }
 }
 
