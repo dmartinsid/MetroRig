@@ -343,7 +343,7 @@ export class Session {
 
     this.replacePattern(outcome.pattern);
     // A beat that changed kind moves every track's cells
-    if (outcome.layoutChanged) this.transport.syncLayout();
+    if (outcome.layoutChanged) this.transport.syncPattern();
     else this.transport.sendTrack(trackId);
     this.emit('grid');
     this.markEdited();

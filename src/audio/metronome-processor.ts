@@ -6,9 +6,7 @@ interface WasmEngineExports {
   engine_start(ptr: number): void;
   engine_stop(ptr: number): void;
   engine_set_bpm(ptr: number, bpm: number): void;
-  engine_set_measure_length(ptr: number, length: number): void;
-  engine_set_bars(ptr: number, bars: number): void;
-  engine_set_step_units(ptr: number, unitsPtr: number, length: number): void;
+  engine_commit_pattern(ptr: number, measureLength: number, bars: number, cells: number, dataPtr: number, dataLen: number): number;
   engine_restart_pattern(ptr: number): void;
   engine_load_sample(ptr: number, sampleId: number, leftPtr: number, rightPtr: number, length: number): void;
   engine_load_take(
@@ -65,10 +63,6 @@ interface WasmEngineExports {
   engine_pad_load_end(ptr: number, timbre: number): void;
 }
 
-// The worklet is served on its own, so it cannot import src/kit.ts
-const TRACK_COUNT = 13;
-const PATTERN_STEPS = 192; // STEPS_COUNT in engine/src/sequencer/pattern.rs
-
 class MetronomeProcessor extends AudioWorkletProcessor {
   private enginePtr: number = 0;
   private wasmExports?: WasmEngineExports;
@@ -84,9 +78,6 @@ class MetronomeProcessor extends AudioWorkletProcessor {
   private outLView = new Float32Array(0);
   private outRView = new Float32Array(0);
   private heapDouble = new Float64Array(0);
-
-  // Local mirror of the grid data for computing activeTrackIds on tick
-  private gridMirror: number[][] = Array.from({ length: TRACK_COUNT }, () => new Array(PATTERN_STEPS).fill(0));
 
   constructor() {
     super();
@@ -145,40 +136,28 @@ class MetronomeProcessor extends AudioWorkletProcessor {
       case 'SET_BPM':
         exports.engine_set_bpm(this.enginePtr, msg.bpm);
         break;
-      case 'SET_MEASURE_LENGTH':
-        exports.engine_set_measure_length(this.enginePtr, msg.length);
+      case 'COMMIT_PATTERN': {
+        const { measureLength, bars, cells, data } = msg as {
+          measureLength: number;
+          bars: number;
+          cells: number;
+          data: Uint8Array;
+        };
+        const ptr = exports.engine_alloc(data.length);
+        new Uint8Array(exports.memory.buffer).set(data, ptr);
+        exports.engine_commit_pattern(this.enginePtr, measureLength, bars, cells, ptr, data.length);
+        exports.engine_free_buf(ptr, data.length);
         break;
+      }
       case 'RESTART_PATTERN':
         exports.engine_restart_pattern(this.enginePtr);
         break;
-      case 'SET_BARS':
-        exports.engine_set_bars(this.enginePtr, msg.bars);
-        break;
-      case 'SET_STEP_UNITS': {
-        // Each cell's length in twelfths of a sixteenth: 12 straight, 16 triplet, 8 sextuplet
-        const units: Uint8Array = msg.units;
-        const ptr = exports.engine_alloc(units.length);
-        new Uint8Array(exports.memory.buffer).set(units, ptr);
-        exports.engine_set_step_units(this.enginePtr, ptr, units.length);
-        exports.engine_free_buf(ptr, units.length);
-        break;
-      }
       case 'UPDATE_GRID': {
-        const { trackId, steps } = msg;
-        const length = PATTERN_STEPS;
-
-        // Padded for Rust engine compatibility
-        const paddedSteps = new Uint8Array(length);
-        paddedSteps.set(steps.subarray(0, Math.min(steps.length, length)));
-
-        this.gridMirror[trackId] = Array.from(paddedSteps);
-
-        const ptr = exports.engine_alloc(length);
-        const heap = new Uint8Array(exports.memory.buffer);
-        heap.set(paddedSteps, ptr);
-        
-        exports.engine_update_grid(this.enginePtr, trackId, ptr, length);
-        exports.engine_free_buf(ptr, length);
+        const { trackId, steps } = msg as { trackId: number; steps: Uint8Array };
+        const ptr = exports.engine_alloc(steps.length);
+        new Uint8Array(exports.memory.buffer).set(steps, ptr);
+        exports.engine_update_grid(this.enginePtr, trackId, ptr, steps.length);
+        exports.engine_free_buf(ptr, steps.length);
         break;
       }
       case 'LOAD_SAMPLE': {
@@ -293,24 +272,15 @@ class MetronomeProcessor extends AudioWorkletProcessor {
       output[1].set(this.outRView);
     }
 
-    // Check for timing tick event
-    const tickIndex = exports.engine_get_tick(this.enginePtr, this.bpmPtr);
-    if (tickIndex >= 0) {
+    // Check for timing tick event: packed as ((activeMask << 8) | (beatIndex & 0xFF)), or -1 when silent
+    const packed = exports.engine_get_tick(this.enginePtr, this.bpmPtr);
+    if (packed >= 0) {
       const bpm = this.heapDouble[this.bpmPtr / 8];
-
-      // Determine which tracks have a step active at this beat
-      const activeTrackIds: number[] = [];
-      for (let t = 0; t < TRACK_COUNT; t++) {
-        if ((this.gridMirror[t][tickIndex] ?? 0) > 0) {
-          activeTrackIds.push(t);
-        }
-      }
-
       this.port.postMessage({
         type: 'TICK',
-        beatIndex: tickIndex,
+        beatIndex: packed & 0xFF,
         currentBpm: bpm,
-        activeTrackIds,
+        activeMask: packed >>> 8,
       });
     }
 

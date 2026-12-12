@@ -1,5 +1,8 @@
+import type { PatternSnapshot, TickDetail } from '../audio/MetronomeNode';
 import type { TrainerSettings } from '../domain/preset';
 import type { PreferenceStore } from '../storage/preferences';
+
+export type { PatternSnapshot, TickDetail };
 
 // What the Session asks of the audio engine: the methods of MetronomeNode it calls, and its ticks
 export interface EnginePort {
@@ -8,9 +11,7 @@ export interface EnginePort {
   start(): void;
   stop(): void;
   setBpm(bpm: number): void;
-  setMeasureLength(length: number): void;
-  setBars(bars: number): void;
-  setStepUnits(units: Uint8Array): void;
+  commitPattern(pattern: PatternSnapshot): void;
   restartPattern(): void;
   updateGrid(trackId: number, steps: Uint8Array): void;
   setTrainer(settings: TrainerSettings): void;
@@ -26,7 +27,7 @@ export interface EnginePort {
   padLoad(timbre: number, key: number, url: string, loopStart: number, loopEnd: number): Promise<void>;
   sampleRate(): number;
   visualDelayMs(): number;
-  addEventListener(type: 'tick', listener: (event: Event) => void): void;
+  onTick(listener: (tick: TickDetail) => void): () => void;
 }
 
 // The questions a rule asks the user, answered by the page

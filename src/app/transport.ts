@@ -101,10 +101,8 @@ export class Transport {
     return this.engine.visualDelayMs();
   }
 
-  onTick(listener: (detail: TickDetail) => void): void {
-    this.engine.addEventListener('tick', (e) => {
-      listener((e as CustomEvent<TickDetail>).detail);
-    });
+  onTick(listener: (detail: TickDetail) => void): () => void {
+    return this.engine.onTick(listener);
   }
 
   // Sends the start tempo, so it runs only on Play and preset load
@@ -112,7 +110,7 @@ export class Transport {
     if (!this.isAudioInit) return;
 
     this.engine.setBpm(startBpmFor(this.host.preset()));
-    this.syncMeterAndGrid();
+    this.syncPattern();
     this.engine.replaceTrainer(this.trainerSettings()); // Applies now
   }
 
@@ -121,7 +119,7 @@ export class Transport {
   syncPlaybackSettings() {
     if (!this.isAudioInit) return;
 
-    this.syncMeterAndGrid();
+    this.syncPattern();
     this.engine.setTrainer(this.trainerSettings());
   }
 
@@ -129,18 +127,21 @@ export class Transport {
     return { ...this.host.preset().trainerSettings };
   }
 
-  private syncMeterAndGrid() {
-    const preset = this.host.preset();
-    this.engine.setMeasureLength(preset.measureLength || 16);
-    this.engine.setBars(barCount(preset));
-    this.syncLayout();
-  }
-
-  // Each cell's length, then every track: the length and the bars reset the units, and a re-laid beat moves every track's cells
-  syncLayout() {
+  // Commits meter, bars, cell units, and all 13 audible track grids atomically
+  syncPattern() {
     if (!this.isAudioInit) return;
-    this.engine.setStepUnits(stepUnits(this.host.preset()));
-    TRACKS.forEach(track => this.sendTrack(track.id));
+    const preset = this.host.preset();
+    const cells = patternCells(preset);
+    const grids = Array.from({ length: TRACKS.length }, (_, trackId) => {
+      const steps = preset.gridData[trackId] || new Array(cells).fill(0);
+      return audibleSteps(this.host.mix, trackId, steps);
+    });
+    this.engine.commitPattern({
+      measureLength: preset.measureLength || 16,
+      bars: barCount(preset),
+      stepUnits: stepUnits(preset),
+      grids,
+    });
   }
 
   // The one path to the engine: silenced tracks play an empty grid, the preset keeps its steps
