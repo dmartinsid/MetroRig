@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 mod dsp;
 mod engine;
 pub mod ffi;

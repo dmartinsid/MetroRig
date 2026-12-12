@@ -498,6 +498,7 @@ T18 → T19
 
 ### T18: Remove crate-wide allow(dead_code) and enforce zero-warning build
 
+**Status**: ✅ Complete
 **What**: Remove `#![allow(dead_code)]` from `engine/src/lib.rs`, ensure `Sequencer`, `Drums`, `Click`, and `Engine` keep production fields private and compile with zero warnings under `RUSTFLAGS="-D warnings" cargo check --all-targets` and `cargo test`, and rebuild the release WASM binary (`npm run build`).
 **Where**: `engine/src/lib.rs`
 **Depends on**: T17
@@ -506,11 +507,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `engine/src/lib.rs` contains no `#![allow(dead_code)]`
-- [ ] `RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets` exits 0
-- [ ] All 6 golden audio fingerprints in `engine/src/golden_tests.rs` pass bit-identically
-- [ ] Gate check passes: `RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets && npm run build && npm run test:rust && npm run test:js && npm run test:mobile`
-- [ ] Test count: all Rust, JS, and mobile test suites pass
+- [x] `engine/src/lib.rs` contains no `#![allow(dead_code)]`
+- [x] `RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets` exits 0
+- [x] All 6 golden audio fingerprints in `engine/src/golden_tests.rs` pass bit-identically
+- [x] Gate check passes: `RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets && npm run build && npm run test:rust && npm run test:js && npm run test:mobile`
+- [x] Test count: all Rust, JS, and mobile test suites pass
 
 **Tests**: unit
 **Gate**: build
