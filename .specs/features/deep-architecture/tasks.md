@@ -304,6 +304,7 @@ T18 → T19
 
 ### T10: Switch Header and Stadium to Session displayBpm and catalog
 
+**Status**: ✅ Complete
 **What**: Update `src/ui/header.ts` and `src/ui/stadium.ts` to read `session.displayBpm` and `session.catalog`, removing duplicated tempo-precedence logic and `factory:`/`song:`/`user:` key construction while preserving raw typed `trainerFields` rendering in `Stadium` (L-045); verify with `tests/app.test.ts`.
 **Where**: `src/ui/header.ts`
 **Depends on**: T9
@@ -312,11 +313,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] Neither `src/ui/header.ts` nor `src/ui/stadium.ts` imports `startBpmFor` or `SONGS` or builds `factory:`/`song:`/`user:` strings
-- [ ] `Header` and `Stadium` render tempo from `session.displayBpm` across playback, tick, preset, and tempo events
-- [ ] `Stadium` still shows raw typed Trainer text even while invalid (L-045)
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: all `tests/app.test.ts` header and stadium assertions pass
+- [x] Neither `src/ui/header.ts` nor `src/ui/stadium.ts` imports `startBpmFor` or `SONGS` or builds `factory:`/`song:`/`user:` strings
+- [x] `Header` and `Stadium` render tempo from `session.displayBpm` across playback, tick, preset, and tempo events
+- [x] `Stadium` still shows raw typed Trainer text even while invalid (L-045)
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: all `tests/app.test.ts` header and stadium assertions pass
 
 **Tests**: integration
 **Gate**: full

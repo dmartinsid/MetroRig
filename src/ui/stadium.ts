@@ -1,7 +1,6 @@
 import type { Session } from '../app/session';
 import { isSustainedStep } from '../domain/meter';
 import { locateCell, readBar } from '../domain/pattern';
-import { startBpmFor } from '../domain/preset';
 import { STADIUM_GROUPS, groupHit } from '../domain/kit';
 import { isAudible } from '../domain/mix';
 import { formatTimer, formatTrainerStatus } from './format';
@@ -112,7 +111,7 @@ export function mount(session: Session): void {
     drawBeatClock();
     if (!session.isPlaying) {
       resetBeatClock();
-      stadiumBpm.innerText = session.preset.bpm.toFixed(1);
+      stadiumBpm.innerText = session.displayBpm.toFixed(1);
     }
   }
 
@@ -125,20 +124,21 @@ export function mount(session: Session): void {
 
   // Draws the tick the Session took, once its sound has left the device
   function renderTick() {
-    const { currentBpm, activeTrackIds } = session.lastTick!;
+    const { beatIndex, activeTrackIds } = session.lastTick!;
+    const currentBpm = session.displayBpm;
 
     // Update BPM text
-    stadiumBpm.innerText = Number(currentBpm).toFixed(1);
+    stadiumBpm.innerText = currentBpm.toFixed(1);
 
     updateStadiumStatus();
 
     const measureLength = session.preset.measureLength || 16;
-    const loc = locateCell(session.preset, session.lastTick!.beatIndex);
+    const loc = locateCell(session.preset, beatIndex);
 
     // Beat clock: the hand crosses the cell for its length, a sixteenth lasting a quarter of a BPM beat
     if (loc) {
       const [start, end] = loc.span;
-      const stepDuration = (60 / Number(currentBpm) / 4) * (end - start) * measureLength;
+      const stepDuration = (60 / currentBpm / 4) * (end - start) * measureLength;
       highlightBeat(loc.beat);
       gsap.killTweensOf(clockHand);
       gsap.fromTo(clockHand,
@@ -163,14 +163,10 @@ export function mount(session: Session): void {
 
   // The Session loaded a preset: the clock and the tempo follow it
   function renderPreset() {
-    const preset = session.preset;
-    // During playback the engine jumps to the preset's start tempo
-    const shownBpm = session.isPlaying ? startBpmFor(preset) : preset.bpm;
-
     drawBeatClock();
     showRoutine();
 
-    stadiumBpm.innerText = shownBpm.toFixed(1);
+    stadiumBpm.innerText = session.displayBpm.toFixed(1);
     updateStadiumStatus();
   }
 
@@ -182,7 +178,7 @@ export function mount(session: Session): void {
 
   // The routines are the speed trainers; any other preset shows the placeholder
   routineSelector.innerHTML = '<option value="">Choose a speed trainer</option>';
-  session.trainerPresets.forEach(p => routineSelector.appendChild(option(`factory:${p.id}`, p.name)));
+  session.catalog.trainerPresets.forEach(item => routineSelector.appendChild(option(item.value, item.label)));
 
   function showRoutine() {
     routineSelector.value = session.selectedPresetValue;
@@ -219,7 +215,7 @@ export function mount(session: Session): void {
       renderTempoSteps();
     } else if (change === 'view' && session.view === 'stadium') updateStadiumStatus();
     else if (change === 'tempo') {
-      stadiumBpm.innerText = session.preset.bpm.toFixed(1);
+      stadiumBpm.innerText = session.displayBpm.toFixed(1);
       renderTempoSteps();
     } else if (change === 'trainer') renderTempoSteps();
   });
