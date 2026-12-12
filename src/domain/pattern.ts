@@ -437,18 +437,3 @@ export function readBar(input: PatternInput, bar: number): BarView {
     tracks,
   };
 }
-
-// Temporary mutable bridge for Session until T3 switches Session.editStep directly to editCell
-export function applyFigureAt(
-  p: { timeSignature: string; measureLength: number; bars?: number; beatCells?: number[][]; gridData: Record<number, number[]> },
-  trackId: number,
-  bar: number,
-  cell: number,
-  figure: { pattern: number[]; cells: number },
-): void {
-  const outcome = editCell(p, { bar, cell, trackId, figure });
-  if (!outcome.changed) return;
-  p.gridData = outcome.pattern.gridData;
-  if (outcome.pattern.beatCells) p.beatCells = outcome.pattern.beatCells;
-  else delete p.beatCells;
-}

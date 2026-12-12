@@ -1,10 +1,20 @@
 import { withBase } from '../domain/assets';
 import type { ChordId } from '../domain/chords';
-import { TRACKS, nextStepValue } from '../domain/kit';
-import { barBeatCells, barCells, barOffset, isTupletSignature, locateCell, patternCells, setBeatCells } from '../domain/layout';
-import { measureLengthFor, timeSignatureOf } from '../domain/meter';
+import { TRACKS } from '../domain/kit';
+import { timeSignatureOf } from '../domain/meter';
 import { createTrackMix, toggleMute, toggleSolo, type TrackMix } from '../domain/mix';
-import { FIGURES, applyFigureAt, barCount } from '../domain/pattern';
+import {
+  FIGURES,
+  applyGroove as applyGroovePattern,
+  barCount,
+  changeTimeSignature,
+  editCell,
+  extractGroove,
+  locateCell,
+  normalizePattern,
+  type GroovePattern,
+  type Pattern,
+} from '../domain/pattern';
 import { completeKit, normalizePreset, startBpmFor, type CustomGroove, type Preset, type StoredPreset, type TrainerSettings, type ViewMode } from '../domain/preset';
 import { songToPreset, type Song } from '../domain/songs';
 import { steppedBpm, tempoKeyStep, typesText, type KeyTarget, type TempoStep } from '../domain/tempo';
@@ -301,52 +311,23 @@ export class Session {
 
   // --- Editing ---
 
+  private replacePattern(pattern: Pattern) {
+    const { beatCells: _oldBeatCells, ...rest } = this.preset;
+    this.state.activePreset = { ...rest, ...pattern };
+  }
+
   setTimeSignature(num: number, den: number): TimeSignatureResult {
-    const sigStr = `${num}/${den}`;
-    const measureLength = measureLengthFor(num, den);
-    const preset = this.preset;
-
-    // Clamp to 32 steps max
-    if (measureLength > 32) return 'too-long';
-
-    if (barCount(preset) > 1) {
-      if (sigStr === preset.timeSignature) return 'unchanged';
-      if (!this.dialogs.confirm('Changing the time signature keeps only bar 1. Continue?')) return 'declined';
+    const outcome = changeTimeSignature(this.preset, num, den);
+    if (outcome.status === 'too-long' || outcome.status === 'invalid') return 'too-long';
+    if (outcome.status === 'unchanged') return 'unchanged';
+    if (outcome.droppedBars > 0 && !this.dialogs.confirm('Changing the time signature keeps only bar 1. Continue?')) {
+      return 'declined';
     }
 
     this.visualScheduler.cancelAll(); // Ticks of the old bar length must not draw on the new one
-    const oldSignature = preset.timeSignature;
-    const oldBeats = barBeatCells(preset, 0);
-    if (isTupletSignature(oldSignature) && !isTupletSignature(sigStr)) {
-      oldBeats.forEach((cells, beat) => { if (cells !== 4) setBeatCells(preset, 0, beat, 4); });
-      delete preset.beatCells; // Only bar 1 is kept, and it is straight now
-    }
-    const oldLength = preset.measureLength || 16;
-    preset.timeSignature = sigStr;
-    preset.measureLength = measureLength;
-    preset.bars = 1;
+    this.replacePattern(outcome.pattern);
     this.viewBar = 0;
     this.playBar = 0;
-
-    // Between /4 signatures bar 1's surviving beats keep their kind and cells, and new beats come straight and empty.
-    // Elsewhere every beat goes straight first, then the bar is cut or padded with rests
-    if (isTupletSignature(oldSignature) && isTupletSignature(sigStr)) {
-      const kept = oldBeats.slice(0, num);
-      const beats = [...kept, ...new Array(num - kept.length).fill(4)];
-      const keptCells = kept.reduce((sum, cells) => sum + cells, 0);
-      const cells = beats.reduce((sum, n) => sum + n, 0);
-      for (const { id: trackId } of TRACKS) {
-        const steps = (preset.gridData[trackId] || []).slice(0, keptCells);
-        preset.gridData[trackId] = Array.from({ length: cells }, (_, cell) => steps[cell] ?? 0);
-      }
-      if (beats.every(n => n === 4)) delete preset.beatCells;
-      else preset.beatCells = [beats];
-    } else {
-      for (const { id: trackId } of TRACKS) {
-        const bar0 = (preset.gridData[trackId] || []).slice(0, oldLength);
-        preset.gridData[trackId] = Array.from({ length: measureLength }, (_, step) => bar0[step] ?? 0);
-      }
-    }
 
     this.emit('grid');
     this.transport.syncPlaybackSettings();
@@ -357,20 +338,12 @@ export class Session {
   // Changes one cell of the bar on view, or stamps the selected figure over its beat.
   // A tuplet figure outside /4 changes nothing
   editStep(trackId: number, step: number) {
-    const preset = this.preset;
-    if (this.figure && this.figure.cells !== 4 && !isTupletSignature(preset.timeSignature)) return;
+    const outcome = editCell(this.preset, { bar: this.viewBar, cell: step, trackId, figure: this.figure });
+    if (!outcome.changed) return;
 
-    const layout = JSON.stringify(preset.beatCells);
-    if (this.figure) {
-      applyFigureAt(preset, trackId, this.viewBar, step, this.figure);
-    } else {
-      const allSteps = preset.gridData[trackId] ??= new Array(patternCells(preset)).fill(0);
-      const cell = barOffset(preset, this.viewBar) + step;
-      allSteps[cell] = nextStepValue(trackId, allSteps[cell]);
-    }
-
+    this.replacePattern(outcome.pattern);
     // A beat that changed kind moves every track's cells
-    if (JSON.stringify(preset.beatCells) !== layout) this.transport.syncLayout();
+    if (outcome.layoutChanged) this.transport.syncLayout();
     else if (this.transport.isAudioInit) this.transport.sendTrack(trackId);
     this.emit('grid');
     this.markEdited();
@@ -470,16 +443,13 @@ export class Session {
   savePreset(name: string): Promise<void> {
     const id = 'user_' + Date.now();
     const preset = this.preset;
+    const normalized = normalizePattern(preset);
     const newPreset: Preset = {
       id,
       name: name.trim() || 'Custom Preset',
       bpm: preset.bpm,
-      timeSignature: preset.timeSignature,
-      measureLength: preset.measureLength || 16,
-      bars: barCount(preset),
-      ...(preset.beatCells ? { beatCells: structuredClone(preset.beatCells) } : {}),
-      gridData: JSON.parse(JSON.stringify(preset.gridData)),
-      trainerSettings: JSON.parse(JSON.stringify(preset.trainerSettings))
+      ...normalized,
+      trainerSettings: structuredClone(preset.trainerSettings),
     };
 
     return this.state.savePreset(newPreset).then(() => {
@@ -519,33 +489,10 @@ export class Session {
   applyGroove(value: string) {
     const source = parseSource(value);
 
-    const applyPattern = (length: number, tracks: Record<number, number[]>, beatCells?: number[]) => {
-      const preset = this.preset;
-      const bar = this.viewBar;
-      const beats = barBeatCells(preset, bar);
-      const tuplets = isTupletSignature(preset.timeSignature);
-
-      let source = tracks;
-      if (beatCells && !tuplets) {
-        const straight = { timeSignature: `${beatCells.length}/4`, measureLength: length, beatCells: [beatCells], gridData: structuredClone(tracks) };
-        beatCells.forEach((_, beat) => setBeatCells(straight, 0, beat, 4));
-        source = straight.gridData;
-      }
-
-      // Each beat of the bar, and where its cells come from in the groove
-      const grooveBeats = beatCells && tuplets ? beatCells : null;
-      const grooveStarts = grooveBeats?.map((_, n) => grooveBeats.slice(0, n).reduce((sum, cells) => sum + cells, 0));
-      if (tuplets) beats.forEach((_, n) => setBeatCells(preset, bar, n, grooveBeats ? grooveBeats[n % grooveBeats.length] : 4));
-      const sources = grooveBeats
-        ? barBeatCells(preset, bar).flatMap((cells, n) => Array.from({ length: cells }, (_, k) => grooveStarts![n % grooveBeats.length] + k))
-        : Array.from({ length: barCells(preset, bar) }, (_, i) => i % length);
-
-      const start = barOffset(preset, bar);
-      for (const { id: trackId } of TRACKS.slice(1)) {
-        const srcPattern = source[trackId] || [];
-        const steps = preset.gridData[trackId] ??= new Array(patternCells(preset)).fill(0);
-        sources.forEach((from, i) => { steps[start + i] = srcPattern[from] || 0; });
-      }
+    const applyPattern = (groove: GroovePattern) => {
+      const outcome = applyGroovePattern(this.preset, this.viewBar, groove);
+      if (!outcome.changed) return;
+      this.replacePattern(outcome.pattern);
       this.emit('grid');
       this.transport.syncPlaybackSettings();
       this.markEdited();
@@ -553,30 +500,25 @@ export class Session {
 
     if (source?.kind === 'factory') {
       const g = factoryGroove(source.id);
-      if (g) applyPattern(g.length, g.tracks);
+      if (g) applyPattern({ measureLength: g.length, gridData: g.tracks });
     } else if (source?.kind === 'user') {
       this.state.getAllGrooves().then(grooves => {
         const g = grooves.find(ug => ug.id === source.id);
-        if (g) applyPattern(g.measureLength, g.gridData, g.beatCells);
+        if (g) applyPattern({ measureLength: g.measureLength, gridData: g.gridData, beatCells: g.beatCells });
       });
     }
   }
 
   // Stores the drum tracks of the bar on view as a groove, with its beats' cells while one is a tuplet
   saveGroove(name: string): Promise<void> {
-    const preset = this.preset;
-    const start = barOffset(preset, this.viewBar);
-    const cells = barCells(preset, this.viewBar);
-    const gridData: Record<number, number[]> = {};
-    for (const { id: trackId } of TRACKS.slice(1)) {
-      gridData[trackId] = Array.from({ length: cells }, (_, i) => preset.gridData[trackId]?.[start + i] ?? 0);
-    }
-
+    const groove = extractGroove(this.preset, this.viewBar);
     const id = 'groove_' + Date.now();
-    const beatCells = preset.beatCells?.[this.viewBar];
     const newGroove: CustomGroove = {
-      id, name, gridData, measureLength: preset.measureLength || 16,
-      ...(beatCells?.some(n => n !== 4) ? { beatCells: [...beatCells] } : {}),
+      id,
+      name,
+      measureLength: groove.measureLength,
+      gridData: groove.gridData as Record<number, number[]>,
+      ...(groove.beatCells ? { beatCells: [...groove.beatCells] } : {}),
     };
     return this.state.saveGroove(newGroove);
   }

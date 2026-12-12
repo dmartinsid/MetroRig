@@ -1096,4 +1096,44 @@ describe('Session', () => {
     expect(reloaded.preset.gridData[2].slice(4, 7)).toEqual([1, 1, 1]);
     expect(reloaded.preset.gridData[1].slice(11, 17)).toEqual([1, 1, 1, 1, 1, 1]);
   });
+
+  it('deep_02 delegates pattern edits without JSON.stringify or fake layout', async () => {
+    const { session, engine, questions } = await startedEngine({ confirm: false });
+
+    // Single-step edit sends only that track (layoutChanged === false)
+    const beforeGrid = session.preset.gridData;
+    session.editStep(2, 4);
+    expect(session.preset.gridData).not.toBe(beforeGrid);
+    expect(engine.sent('setStepUnits')).toHaveLength(0);
+    expect(engine.sent('updateGrid')).toHaveLength(1);
+    expect(engine.sent('updateGrid')[0][0]).toBe(2);
+
+    // Figure edit that changes beat cells triggers layout sync (setStepUnits + all 13 tracks)
+    engine.calls.length = 0;
+    session.selectFigure(figureOf('triplet'));
+    session.editStep(2, 4);
+    expect(session.preset.beatCells).toEqual([[4, 3, 4, 4]]);
+    expect(engine.sent('setStepUnits')).toHaveLength(1);
+    expect(engine.sent('updateGrid')).toHaveLength(TRACKS.length);
+
+    // Figure edit on an already-triplet beat keeps layout unchanged and sends only that track
+    engine.calls.length = 0;
+    session.selectFigure(figureOf('triplet_rest'));
+    session.editStep(1, 4);
+    expect(engine.sent('setStepUnits')).toHaveLength(0);
+    expect(engine.sent('updateGrid')).toHaveLength(1);
+
+    // Speculative setTimeSignature checks unchanged/too-long before confirm, and keeps 4-bar preset intact on decline
+    const fresh = await startedEngine({ confirm: false });
+    fresh.session.useSong(SONGS[0]);
+    fresh.questions.length = 0;
+    expect(fresh.session.setTimeSignature(4, 4)).toBe('unchanged');
+    expect(fresh.questions).toHaveLength(0);
+    expect(fresh.session.setTimeSignature(9, 4)).toBe('too-long');
+    expect(fresh.questions).toHaveLength(0);
+    expect(fresh.session.setTimeSignature(3, 4)).toBe('declined');
+    expect(fresh.questions).toHaveLength(1);
+    expect(fresh.session.preset.bars).toBe(4);
+    expect(questions).toHaveLength(0);
+  });
 });
