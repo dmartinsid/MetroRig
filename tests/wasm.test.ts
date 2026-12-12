@@ -2,13 +2,69 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 
+const TRACK_COUNT = 13;
+
+const EXPECTED_WASM_EXPORTS = [
+  '__data_end',
+  '__heap_base',
+  'engine_alloc',
+  'engine_commit_pattern',
+  'engine_free',
+  'engine_free_buf',
+  'engine_get_tick',
+  'engine_load_sample',
+  'engine_load_take',
+  'engine_new',
+  'engine_pad_load',
+  'engine_pad_load_begin',
+  'engine_pad_load_end',
+  'engine_pad_play',
+  'engine_pad_set_volume',
+  'engine_pad_stop',
+  'engine_process',
+  'engine_replace_trainer',
+  'engine_restart_pattern',
+  'engine_set_bpm',
+  'engine_set_click_mode',
+  'engine_set_trainer',
+  'engine_start',
+  'engine_stop',
+  'engine_update_grid',
+  'memory',
+];
+
+function commitPattern(
+  engine: any,
+  ptr: number,
+  measureLength: number,
+  bars: number,
+  units: number[],
+  tracks: Record<number, number[]>,
+): number {
+  const cells = units.length;
+  const data = new Uint8Array(cells * (TRACK_COUNT + 1));
+  data.set(units, 0);
+  for (const [track, steps] of Object.entries(tracks)) {
+    data.set(steps.slice(0, cells), (Number(track) + 1) * cells);
+  }
+  const dataPtr = engine.engine_alloc(data.length);
+  new Uint8Array(engine.memory.buffer, dataPtr, data.length).set(data);
+  const ok = engine.engine_commit_pattern(ptr, measureLength, bars, cells, dataPtr, data.length);
+  engine.engine_free_buf(dataPtr, data.length);
+  return ok;
+}
+
 describe('Shipped WASM', () => {
-  it('exports the same names as at 591f031', () => {
+  it('deep_06 exports atomic commit and omits split meter setters', () => {
     const wasm = fs.readFileSync(path.resolve(__dirname, '../public/pkg/metrorig_audio_bg.wasm'));
     const exports = WebAssembly.Module.exports(new WebAssembly.Module(wasm)).map(entry => entry.name);
-    const recorded = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures/kept_591f031.json'), 'utf8'));
 
-    expect([...exports].sort()).toEqual([...recorded.wasm_exports].sort());
+    expect([...exports].sort()).toEqual([...EXPECTED_WASM_EXPORTS].sort());
+    expect(exports).toContain('engine_commit_pattern');
+    expect(exports).toContain('engine_update_grid');
+    expect(exports).not.toContain('engine_set_measure_length');
+    expect(exports).not.toContain('engine_set_bars');
+    expect(exports).not.toContain('engine_set_step_units');
   });
 
   it('swing_05 exports no swing function', () => {
@@ -26,10 +82,9 @@ describe('Shipped WASM', () => {
     const engine = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports as any;
     const ptr = engine.engine_new(44100);
 
-    const gridPtr = engine.engine_alloc(64);
-    new Uint8Array(engine.memory.buffer, gridPtr, 64).fill(1);
-    engine.engine_update_grid(ptr, 0, gridPtr, 64);
-    engine.engine_set_bars(ptr, 4);
+    const units = new Array(64).fill(12);
+    const click = new Array(64).fill(1);
+    expect(commitPattern(engine, ptr, 16, 4, units, { 0: click })).toBe(1);
 
     const size = 128;
     const left = engine.engine_alloc(size * 4);
@@ -37,17 +92,26 @@ describe('Shipped WASM', () => {
     const bpmPtr = engine.engine_alloc(8);
     engine.engine_start(ptr);
     let lastTick = -1;
+    let lastMask = 0;
     for (let block = 0; block < 3000; block++) {
       engine.engine_process(ptr, left, right, size);
-      lastTick = Math.max(lastTick, engine.engine_get_tick(ptr, bpmPtr));
+      const packed = engine.engine_get_tick(ptr, bpmPtr);
+      if (packed >= 0) {
+        const index = packed & 0xFF;
+        if (index >= lastTick) {
+          lastTick = index;
+          lastMask = packed >>> 8;
+        }
+      }
     }
     expect(lastTick).toBe(63);
+    expect(lastMask).toBe(1 << 0);
   });
 
   it('tup_12 the shipped engine plays a triplet at thirds of a beat', () => {
     const wasm = fs.readFileSync(path.resolve(__dirname, '../public/pkg/metrorig_audio_bg.wasm'));
     const engine = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports as any;
-    expect(engine.engine_set_step_units).toBeTypeOf('function');
+    expect(engine.engine_commit_pattern).toBeTypeOf('function');
     const ptr = engine.engine_new(44100);
     engine.engine_set_click_mode(ptr, 1);
     const samplePtr = engine.engine_alloc(4);
@@ -56,12 +120,8 @@ describe('Shipped WASM', () => {
 
     // 4/4 at 120 BPM, beat 2 a triplet: 15 cells, a click on each triplet cell
     const units = [12, 12, 12, 12, 16, 16, 16, 12, 12, 12, 12, 12, 12, 12, 12];
-    const unitsPtr = engine.engine_alloc(units.length);
-    new Uint8Array(engine.memory.buffer, unitsPtr, units.length).set(units);
-    engine.engine_set_step_units(ptr, unitsPtr, units.length);
-    const gridPtr = engine.engine_alloc(units.length);
-    new Uint8Array(engine.memory.buffer, gridPtr, units.length).set([0, 0, 0, 0, 2, 2, 2]);
-    engine.engine_update_grid(ptr, 0, gridPtr, units.length);
+    const click = [0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0];
+    expect(commitPattern(engine, ptr, 16, 1, units, { 0: click })).toBe(1);
 
     const size = 128;
     const left = engine.engine_alloc(size * 4);
@@ -76,6 +136,48 @@ describe('Shipped WASM', () => {
     const ideal = [22050, 29400, 36750];
     expect(onsets).toHaveLength(3);
     onsets.forEach((onset, k) => expect(Math.abs(onset - ideal[k])).toBeLessThanOrEqual(1));
+  });
+
+  it('deep_08 shipped WASM reports active sounding tracks during deferred mid-beat tuplet commit', () => {
+    const wasm = fs.readFileSync(path.resolve(__dirname, '../public/pkg/metrorig_audio_bg.wasm'));
+    const engine = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports as any;
+    const ptr = engine.engine_new(44100);
+    engine.engine_set_bpm(ptr, 120);
+
+    const straight = new Array(16).fill(12);
+    const kick = [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    const hat = [0, 0, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0];
+    expect(commitPattern(engine, ptr, 16, 1, straight, { 1: kick, 3: hat })).toBe(1);
+
+    const size = 128;
+    const left = engine.engine_alloc(size * 4);
+    const right = engine.engine_alloc(size * 4);
+    const bpmPtr = engine.engine_alloc(8);
+    const collect = (frames: number) => {
+      const ticks: { index: number; mask: number }[] = [];
+      for (let done = 0; done < frames; done += size) {
+        engine.engine_process(ptr, left, right, size);
+        const packed = engine.engine_get_tick(ptr, bpmPtr);
+        if (packed >= 0) ticks.push({ index: packed & 0xFF, mask: packed >>> 8 });
+      }
+      return ticks;
+    };
+
+    engine.engine_start(ptr);
+    const before = collect(30000);
+    expect(before.at(-1)).toEqual({ index: 5, mask: (1 << 1) | (1 << 3) });
+
+    // Mid-beat 2 commit to triplet moving hits exclusively to snare (2) + ride (5)
+    const triplet = [12, 12, 12, 12, 16, 16, 16, 12, 12, 12, 12, 12, 12, 12, 12];
+    const snare = new Array(15).fill(1);
+    const ride = new Array(15).fill(2);
+    expect(commitPattern(engine, ptr, 16, 1, triplet, { 2: snare, 5: ride })).toBe(1);
+
+    const after = collect(40000);
+    // Remaining cells of beat 2 keep old sounding mask (tracks 1 + 3), then beat 3 promotes new tracks (2 + 5)
+    expect(after[0]).toEqual({ index: 6, mask: (1 << 1) | (1 << 3) });
+    expect(after[1]).toEqual({ index: 7, mask: (1 << 1) | (1 << 3) });
+    expect(after[2]).toEqual({ index: 7, mask: (1 << 2) | (1 << 5) });
   });
 
   it('kit_02 plays the last track of the kit', () => {

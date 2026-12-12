@@ -100,38 +100,46 @@ describe('MetronomeNode', () => {
     expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith({ type: 'RESTART_PATTERN' });
   });
 
-  it('should post message to worklet when setBars is called', () => {
+  it('deep_05 commitPattern packs units and 13 grids in one transferable message', () => {
     const node = new MetronomeNode();
     const mockWorkletNode = new MockAudioWorkletNode();
     (node as any).workletNode = mockWorkletNode;
 
-    node.setBars(4);
+    // Split meter setters are gone while single-track updateGrid remains
+    expect('setMeasureLength' in node).toBe(false);
+    expect('setBars' in node).toBe(false);
+    expect('setStepUnits' in node).toBe(false);
+    expect(typeof node.updateGrid).toBe('function');
 
-    expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith({ type: 'SET_BARS', bars: 4 });
-  });
-
-  it('tup_12 posts the cell lengths to the worklet', () => {
-    const node = new MetronomeNode();
-    const mockWorkletNode = new MockAudioWorkletNode();
-    (node as any).workletNode = mockWorkletNode;
-    const units = new Uint8Array([16, 16, 16, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]);
-
-    node.setStepUnits(units);
-
-    expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith({ type: 'SET_STEP_UNITS', units });
-  });
-
-  it('should post message to worklet when setMeasureLength is called', () => {
-    const node = new MetronomeNode();
-    const mockWorkletNode = new MockAudioWorkletNode();
-    (node as any).workletNode = mockWorkletNode;
-
-    node.setMeasureLength(8);
-
-    expect(mockWorkletNode.port.postMessage).toHaveBeenCalledWith({
-      type: 'SET_MEASURE_LENGTH',
-      length: 8,
+    const stepUnits = new Uint8Array([16, 16, 16, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]);
+    const grids = Array.from({ length: 13 }, (_, trackId) => {
+      const steps = new Uint8Array(15);
+      steps[trackId % 15] = (trackId % 3) + 1;
+      return steps;
     });
+
+    node.commitPattern({ measureLength: 16, bars: 1, stepUnits, grids });
+
+    expect(mockWorkletNode.port.postMessage).toHaveBeenCalledOnce();
+    const [message, transfer] = mockWorkletNode.port.postMessage.mock.calls[0];
+    expect(message.type).toBe('COMMIT_PATTERN');
+    expect(message.measureLength).toBe(16);
+    expect(message.bars).toBe(1);
+    expect(message.cells).toBe(15);
+    expect(message.data).toBeInstanceOf(Uint8Array);
+    expect(message.data.length).toBe(15 * 14);
+    expect(transfer).toEqual([message.data.buffer]);
+    // Row 0 is stepUnits, rows 1..13 are grids[0..12]
+    expect(Array.from(message.data.subarray(0, 15))).toEqual(Array.from(stepUnits));
+    for (let trackId = 0; trackId < 13; trackId++) {
+      const row = message.data.subarray((trackId + 1) * 15, (trackId + 2) * 15);
+      expect(Array.from(row), `track ${trackId}`).toEqual(Array.from(grids[trackId]));
+    }
+
+    // Single-track updateGrid still posts UPDATE_GRID cleanly
+    const single = new Uint8Array([2, 0, 1]);
+    node.updateGrid(2, single);
+    expect(mockWorkletNode.port.postMessage).toHaveBeenLastCalledWith({ type: 'UPDATE_GRID', trackId: 2, steps: single });
   });
 
   it('sends replacing and deferred Trainer settings as separate messages', () => {
@@ -171,15 +179,16 @@ describe('MetronomeNode', () => {
     await vi.waitFor(() => expect((node as any).workletNode?.port.onmessage).toBeTruthy());
     const port = (node as any).workletNode.port;
     const ticks: unknown[] = [];
-    node.addEventListener('tick', (event) => ticks.push((event as CustomEvent).detail));
+    const unsubscribe = node.onTick((detail) => ticks.push(detail));
     const log = vi.spyOn(console, 'log');
 
-    const tick = { type: 'TICK', beatIndex: 4, currentBpm: 97, activeTrackIds: [0] };
     port.onmessage({ data: { type: 'WASM_READY' } });
     await ready;
-    port.onmessage({ data: tick });
+    port.onmessage({ data: { type: 'TICK', beatIndex: 4, currentBpm: 97, activeMask: (1 << 0) | (1 << 12) } });
+    unsubscribe();
+    port.onmessage({ data: { type: 'TICK', beatIndex: 5, currentBpm: 97, activeMask: 1 } });
 
-    expect(ticks).toEqual([tick]);
+    expect(ticks).toEqual([{ beatIndex: 4, currentBpm: 97, activeTrackIds: [0, 12] }]);
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
     vi.unstubAllGlobals();
@@ -194,11 +203,16 @@ describe('MetronomeNode', () => {
 
     node.start();
     node.setBpm(120);
-    node.setMeasureLength(16);
+    node.commitPattern({
+      measureLength: 16,
+      bars: 1,
+      stepUnits: new Uint8Array(16).fill(12),
+      grids: Array.from({ length: 13 }, () => new Uint8Array(16)),
+    });
     node.stop();
 
     const types = mockWorkletNode.port.postMessage.mock.calls.map(([msg]) => msg.type);
-    expect(types).toEqual(['START', 'SET_BPM', 'SET_MEASURE_LENGTH', 'STOP']);
+    expect(types).toEqual(['START', 'SET_BPM', 'COMMIT_PATTERN', 'STOP']);
     expect('setSwing' in node).toBe(false);
   });
 

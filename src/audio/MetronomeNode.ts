@@ -1,25 +1,45 @@
 import { visualDelayMs } from './visualSync';
+import { TRACKS } from '../domain/kit';
 import type { TrainerSettings } from '../domain/preset';
 
-export interface TickDetail {
-  beatIndex: number;
-  currentBpm: number;
-  activeTrackIds: number[];
+export interface PatternSnapshot {
+  readonly measureLength: number;
+  readonly bars: number;
+  readonly stepUnits: Uint8Array;
+  readonly grids: readonly Uint8Array[];
 }
 
-export class MetronomeNode extends EventTarget {
+export interface TickDetail {
+  readonly beatIndex: number;
+  readonly currentBpm: number;
+  readonly activeTrackIds: number[];
+}
+
+function decodeActiveMask(activeMask: number): number[] {
+  const ids: number[] = [];
+  for (let trackId = 0; trackId < TRACKS.length; trackId++) {
+    if ((activeMask & (1 << trackId)) !== 0) ids.push(trackId);
+  }
+  return ids;
+}
+
+export class MetronomeNode {
   private ctx: AudioContext;
   private workletNode: AudioWorkletNode | null = null;
-  private wasmModule: WebAssembly.Module | null = null;
   private isInitialized: boolean = false;
   private initPromise: Promise<void> | null = null;
+  private tickListeners = new Set<(tick: TickDetail) => void>();
 
   constructor() {
-    super();
     this.ctx = new (window.AudioContext || (window as any).webkitAudioContext)({
       latencyHint: 'interactive',
       sampleRate: 44100
     });
+  }
+
+  onTick(listener: (tick: TickDetail) => void): () => void {
+    this.tickListeners.add(listener);
+    return () => this.tickListeners.delete(listener);
   }
 
   async init(wasmUrl: string, workletUrl: string): Promise<void> {
@@ -76,7 +96,12 @@ export class MetronomeNode extends EventTarget {
             this.initPromise = null;
             reject(new Error(msg.error));
           } else if (msg.type === 'TICK') {
-            this.dispatchEvent(new CustomEvent('tick', { detail: msg }));
+            const detail: TickDetail = {
+              beatIndex: msg.beatIndex,
+              currentBpm: msg.currentBpm,
+              activeTrackIds: decodeActiveMask(msg.activeMask ?? 0),
+            };
+            this.tickListeners.forEach(listener => listener(detail));
           }
         };
         this.workletNode.port.start();
@@ -115,21 +140,23 @@ export class MetronomeNode extends EventTarget {
     this.workletNode?.port.postMessage({ type: 'SET_BPM', bpm });
   }
 
-  setMeasureLength(length: number) {
-    this.workletNode?.port.postMessage({ type: 'SET_MEASURE_LENGTH', length });
+  // Commits meter, bars, cell units (row 0) and all 13 track grids (rows 1..13) in one transferable message
+  commitPattern({ measureLength, bars, stepUnits, grids }: PatternSnapshot) {
+    const cells = stepUnits.length;
+    const data = new Uint8Array(cells * (TRACKS.length + 1));
+    data.set(stepUnits, 0);
+    for (let trackId = 0; trackId < TRACKS.length; trackId++) {
+      const steps = grids[trackId];
+      if (steps) data.set(steps.subarray(0, cells), (trackId + 1) * cells);
+    }
+    this.workletNode?.port.postMessage(
+      { type: 'COMMIT_PATTERN', measureLength, bars, cells, data },
+      [data.buffer],
+    );
   }
 
   restartPattern() {
     this.workletNode?.port.postMessage({ type: 'RESTART_PATTERN' });
-  }
-
-  setBars(bars: number) {
-    this.workletNode?.port.postMessage({ type: 'SET_BARS', bars });
-  }
-
-  // Each cell's length in twelfths of a sixteenth; send it after the length and the bars, which reset it
-  setStepUnits(units: Uint8Array) {
-    this.workletNode?.port.postMessage({ type: 'SET_STEP_UNITS', units });
   }
 
   updateGrid(trackId: number, steps: Uint8Array) {

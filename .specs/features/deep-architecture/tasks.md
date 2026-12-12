@@ -425,6 +425,7 @@ T18 → T19
 
 ### T15: Migrate TS EnginePort, MetronomeNode, Worklet, and rebuild WASM
 
+**Status**: ✅ Complete
 **What**: Update `src/app/ports.ts`, `src/app/transport.ts`, `src/audio/MetronomeNode.ts`, and `src/audio/metronome-processor.ts` to use `commitPattern` + `onTick`, delete `gridMirror`, `TRACK_COUNT`, and `PATTERN_STEPS` from `metronome-processor.ts`, rebuild WASM (`npm run build:wasm`), and update `tests/wasm.test.ts`, `tests/MetronomeNode.test.ts`, `tests/metronome-processor.test.ts`, `tests/app/session.test.ts`, and `tests/app.test.ts` (including a shipped-WASM deferred-Tuplet active-track mask test).
 **Where**: `src/audio/metronome-processor.ts`
 **Depends on**: T14
@@ -433,11 +434,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/audio/metronome-processor.ts` contains no `gridMirror`, `TRACK_COUNT`, or `PATTERN_STEPS`
-- [ ] `EnginePort` exposes `commitPattern`, `updateGrid`, and `onTick`, removing `setMeasureLength`, `setBars`, and `setStepUnits`
-- [ ] `public/pkg/metrorig_audio_bg.wasm` is rebuilt and `tests/wasm.test.ts` pins the new export list and proves mid-beat pending Tuplet tick bitmask accuracy
-- [ ] Gate check passes: `npm run build && npm run test:rust && npm run test:js && npm run test:mobile`
-- [ ] Test count: all Rust, JS, and mobile test suites pass
+- [x] `src/audio/metronome-processor.ts` contains no `gridMirror`, `TRACK_COUNT`, or `PATTERN_STEPS`
+- [x] `EnginePort` exposes `commitPattern`, `updateGrid`, and `onTick`, removing `setMeasureLength`, `setBars`, and `setStepUnits`
+- [x] `public/pkg/metrorig_audio_bg.wasm` is rebuilt and `tests/wasm.test.ts` pins the new export list and proves mid-beat pending Tuplet tick bitmask accuracy
+- [x] Gate check passes: `npm run build && npm run test:rust && npm run test:js && npm run test:mobile`
+- [x] Test count: all Rust, JS, and mobile test suites pass
 
 **Tests**: integration
 **Gate**: build

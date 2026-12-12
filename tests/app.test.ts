@@ -22,15 +22,14 @@ let mockVisualDelay = 0;
 
 vi.mock('../src/audio/MetronomeNode', () => {
   return {
-    MetronomeNode: class MockMetronomeNode extends EventTarget {
+    MetronomeNode: class MockMetronomeNode {
+      private tickListeners = new Set<(tick: any) => void>();
       init = mockInit;
       resumeContext = vi.fn().mockResolvedValue(undefined);
       start = recorded('start');
       stop = recorded('stop');
       setBpm = recorded('setBpm');
-      setMeasureLength = recorded('setMeasureLength');
-      setBars = recorded('setBars');
-      setStepUnits = recorded('setStepUnits');
+      commitPattern = recorded('commitPattern');
       restartPattern = recorded('restartPattern');
       updateGrid = recorded('updateGrid');
       setTrainer = recorded('setTrainer');
@@ -46,9 +45,15 @@ vi.mock('../src/audio/MetronomeNode', () => {
       padLoad = mockPadLoad;
       visualDelayMs = () => mockVisualDelay;
       sampleRate = () => 44100;
+      onTick = (listener: (tick: any) => void) => {
+        this.tickListeners.add(listener);
+        return () => this.tickListeners.delete(listener);
+      };
+      emitTick = (detail: any) => {
+        this.tickListeners.forEach(listener => listener(detail));
+      };
 
       constructor() {
-        super();
         mockNode = this;
       }
     }
@@ -381,9 +386,18 @@ const clickPlay = async () => {
 
 const calls = (method: string) => audioCalls.filter(call => call.method === method).map(call => call.args);
 const lastCall = (method: string) => calls(method).at(-1) as any[];
+const lastPattern = () => lastCall('commitPattern')[0];
+const lastTrackGrid = (trackId: number): number[] => {
+  for (let i = audioCalls.length - 1; i >= 0; i--) {
+    const call = audioCalls[i];
+    if (call.method === 'updateGrid' && call.args[0] === trackId) return [...call.args[1]];
+    if (call.method === 'commitPattern') return [...call.args[0].grids[trackId]];
+  }
+  throw new Error(`No grid sent for track ${trackId}`);
+};
 
 const tick = (detail: { currentBpm: number; beatIndex?: number; activeTrackIds?: number[] }) => {
-  mockNode.dispatchEvent(new CustomEvent('tick', { detail: { beatIndex: 0, activeTrackIds: [], ...detail } }));
+  mockNode.emitTick({ beatIndex: 0, activeTrackIds: [], ...detail });
 };
 
 function expectNoBeatRendered() {
@@ -423,7 +437,7 @@ describe('Precise page', () => {
 
     byId('time-sig-num').value = '3';
     byId('time-sig-num').dispatchEvent(new Event('change'));
-    expect(lastCall('setMeasureLength')).toEqual([12]);
+    expect(lastPattern().measureLength).toBe(12);
 
     document.querySelector<HTMLElement>('.step-cell[data-track="1"]')!.click();
     expect(lastCall('updateGrid')[0]).toBe(1);
@@ -432,8 +446,7 @@ describe('Precise page', () => {
     const grooves = byId<HTMLSelectElement>('groove-selector');
     grooves.value = 'factory:metal';
     grooves.dispatchEvent(new Event('change'));
-    const hiHatSent = calls('updateGrid').filter(([trackId]) => trackId === 3).at(-1)!;
-    expect([...hiHatSent[1]]).toEqual(new Array(12).fill(1));
+    expect(lastTrackGrid(3)).toEqual(new Array(12).fill(1));
 
     const trainerEdits: [string, string, Record<string, unknown>][] = [
       ['trainer-start', '90', { startBpm: 90 }],
@@ -463,7 +476,7 @@ describe('Precise page', () => {
     await selectPreset('user:stored');
 
     expect(lastCall('setBpm')).toEqual([100]);
-    expect(lastCall('setMeasureLength')).toEqual([16]);
+    expect(lastPattern().measureLength).toBe(16);
     expect(JSON.stringify(audioCalls)).not.toMatch(/swing/i);
   });
 
@@ -494,7 +507,7 @@ describe('Precise page', () => {
     expect(hitSteps).toEqual([0, 6, 12, 18]);
 
     expect(lastCall('setBpm')).toEqual([150]);
-    expect(lastCall('setMeasureLength')).toEqual([24]);
+    expect(lastPattern().measureLength).toBe(24);
     // Loading converts in memory; the stored record changes only on save
     expect(stores.presets.get('stored')).toEqual(legacy);
   });
@@ -1171,7 +1184,7 @@ describe('Interface V2', () => {
     expect(document.querySelectorAll('.step-cell[data-track="0"]')).toHaveLength(32);
   });
 
-  const sentTo = (trackId: number) => [...calls('updateGrid').filter(call => call[0] === trackId).at(-1)![1]];
+  const sentTo = (trackId: number) => lastTrackGrid(trackId);
   const realKick = [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
   const silence = new Array(16).fill(0);
   const pressMute = (trackId: number) => byId<HTMLButtonElement>(`mute-${trackId}`).click();
@@ -1645,7 +1658,7 @@ describe('Grooves Library', () => {
     await openPage();
     cell(8, 0).click();
     await clickPlay();
-    const china = () => [...calls('updateGrid').filter(([trackId]) => trackId === 8).at(-1)![1]][0];
+    const china = () => lastTrackGrid(8)[0];
     expect(china()).toBe(1);
 
     byId<HTMLButtonElement>('mute-8').click();
@@ -2021,7 +2034,7 @@ describe('Grooves Library', () => {
     expect(byId('bpm-slider').value).toBe('154');
     expect(byId('time-sig-num').value).toBe('4');
     expect(byId('time-sig-den').value).toBe('4');
-    expect(lastCall('setMeasureLength')).toEqual([16]);
+    expect(lastPattern().measureLength).toBe(16);
     expect(byId('trainer-enable').checked).toBe(false);
     expect(cell(7, 3).classList.contains('active')).toBe(false);
     expect(cell(1, 3).classList.contains('active')).toBe(true); // The chorus kick
@@ -2048,9 +2061,9 @@ describe('Grooves Library', () => {
     expect(cell(2, 1).classList.contains('active')).toBe(true); // An unknown value reads as normal
 
     await clickPlay();
-    const snare = [...calls('updateGrid').filter(([trackId]) => trackId === 2).at(-1)![1]];
+    const snare = lastTrackGrid(2);
     expect(snare[1]).toBe(1);
-    expect(calls('updateGrid').map(([trackId]) => trackId)).toContain(10);
+    expect(lastPattern().grids[10]).toBeDefined();
     await clickPlay();
   });
 
@@ -2061,7 +2074,7 @@ describe('Grooves Library', () => {
 
     expect(byId('solo-2').getAttribute('aria-pressed')).toBe('true');
     expect(cell(1, 0).classList.contains('silenced')).toBe(true);
-    const kick = [...calls('updateGrid').filter(([trackId]) => trackId === 1).at(-1)![1]];
+    const kick = lastTrackGrid(1);
     expect(kick.every(value => value === 0)).toBe(true);
     await clickPlay();
   });
@@ -2187,9 +2200,9 @@ describe('Song Bars', () => {
     expect(calls('restartPattern')).toHaveLength(1);
     expect(calls('start')).toHaveLength(1); // The pulse goes on
     expect(calls('stop')).toHaveLength(0);
-    // After the new song's grids, or the old steps would play on bar 1
+    // After the new song's atomic pattern commit, or the old steps would play on bar 1
     const methods = audioCalls.map(call => call.method);
-    expect(methods.lastIndexOf('restartPattern')).toBeGreaterThan(methods.lastIndexOf('updateGrid'));
+    expect(methods.lastIndexOf('restartPattern')).toBeGreaterThan(methods.lastIndexOf('commitPattern'));
     await clickPlay();
   });
 
@@ -2414,9 +2427,9 @@ describe('Song Bars', () => {
 
     expect(byId('pattern-steps').textContent).toBe('STEPS: 12/192');
     expect(shown(1)).toEqual(barOf(1, 1).slice(0, 12));
-    expect(lastCall('setBars')).toEqual([1]);
-    expect(lastCall('setMeasureLength')).toEqual([12]);
-    expect([...calls('updateGrid').filter(([trackId]) => trackId === 1).at(-1)![1]]).toEqual(barOf(1, 1).slice(0, 12));
+    expect(lastPattern().bars).toBe(1);
+    expect(lastPattern().measureLength).toBe(12);
+    expect(lastTrackGrid(1)).toEqual(barOf(1, 1).slice(0, 12));
     await clickPlay();
   });
 
@@ -2481,7 +2494,7 @@ describe('Song Bars', () => {
     tick({ currentBpm: 194, beatIndex: 16 });
     tick({ currentBpm: 194, beatIndex: 32 });
     await selectPreset('factory:default');
-    expect(lastCall('setBars')).toEqual([1]);
+    expect(lastPattern().bars).toBe(1);
     expect(byId('bar-selector').hidden).toBe(true);
 
     tick({ currentBpm: 120, beatIndex: 0 });
@@ -2597,12 +2610,12 @@ describe('Song Bars', () => {
   it('sends the bar count with every pattern', async () => {
     await openSong();
     await clickPlay();
-    expect(lastCall('setMeasureLength')).toEqual([16]);
-    expect(lastCall('setBars')).toEqual([4]);
-    expect(calls('updateGrid').find(([trackId]) => trackId === 1)![1]).toHaveLength(64);
+    expect(lastPattern().measureLength).toBe(16);
+    expect(lastPattern().bars).toBe(4);
+    expect(lastPattern().grids[1]).toHaveLength(64);
 
     await selectPreset('factory:default');
-    expect(lastCall('setBars')).toEqual([1]);
+    expect(lastPattern().bars).toBe(1);
     await clickPlay();
   });
 
@@ -2703,7 +2716,7 @@ describe('House Kit', () => {
     document.querySelectorAll<HTMLElement>(`.step-cell[data-track="${trackId}"]`)[step];
   const dynamicOf = (trackId: number, step: number) =>
     ['active', 'accent', 'ghost'].filter(name => cell(trackId, step).classList.contains(name)).join();
-  const sentTo = (trackId: number) => [...calls('updateGrid').filter(call => call[0] === trackId).at(-1)![1]];
+  const sentTo = (trackId: number) => lastTrackGrid(trackId);
   const orbPulsed = (group: number) => mockGsap.fromTo.mock.calls.some(call => call[0] === byId(`orb-${group}`));
   const NEW_TOMS = [11, 12];
 

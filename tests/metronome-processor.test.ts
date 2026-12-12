@@ -21,6 +21,7 @@ function fakeEngine() {
     growDuringNextBlock: false,
     tickOnBlocks: new Set<number>(),
     tickStep: 0,
+    tickMask: 0,
     exports: {
       memory,
       engine_new: () => 1,
@@ -30,12 +31,11 @@ function fakeEngine() {
         return ptr;
       },
       engine_free_buf: vi.fn(),
+      engine_commit_pattern: vi.fn(() => 1),
       engine_update_grid: vi.fn(),
       engine_load_take: vi.fn(),
       engine_start: vi.fn(),
       engine_set_bpm: vi.fn(),
-      engine_set_bars: vi.fn(),
-      engine_set_step_units: vi.fn(),
       engine_restart_pattern: vi.fn(),
       engine_set_trainer: vi.fn(),
       engine_replace_trainer: vi.fn(),
@@ -52,7 +52,7 @@ function fakeEngine() {
       engine_get_tick: (_ptr: number, bpmPtr: number) => {
         if (!engine.tickOnBlocks.has(engine.block)) return -1;
         new RealFloat64Array(memory.buffer)[bpmPtr / 8] = 120;
-        return engine.tickStep;
+        return (engine.tickMask << 8) | (engine.tickStep & 0xFF);
       },
     },
   };
@@ -145,38 +145,51 @@ describe('Worklet', () => {
     expect(engine.exports.engine_set_bpm).toHaveBeenCalledWith(1, 97);
     const ticks = processor.port.postMessage.mock.calls.filter(([msg]) => msg.type === 'TICK');
     expect(ticks).toHaveLength(3);
-    expect(ticks[0][0]).toEqual({ type: 'TICK', beatIndex: 0, currentBpm: 120, activeTrackIds: [] });
+    expect(ticks[0][0]).toEqual({ type: 'TICK', beatIndex: 0, currentBpm: 120, activeMask: 0 });
     logs.forEach(log => expect(log).not.toHaveBeenCalled());
   });
 
-  it('reports every track of the kit on a tick', async () => {
+  it('deep_07 unpacks engine tick bitmask without gridMirror', async () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../src/audio/metronome-processor.ts'), 'utf8');
+    expect(source).not.toContain('gridMirror');
+    expect(source).not.toContain('TRACK_COUNT');
+    expect(source).not.toContain('PATTERN_STEPS');
+
     const engine = fakeEngine();
     engine.tickOnBlocks = new Set([1]);
-    const { processor, send, runBlock } = await startProcessor(engine);
+    engine.tickStep = 191;
+    engine.tickMask = (1 << 0) | (1 << 4) | (1 << 11) | (1 << 12);
+    const { processor, runBlock } = await startProcessor(engine);
 
-    for (const trackId of [1, 8, 10]) {
-      send({ type: 'UPDATE_GRID', trackId, steps: new Uint8Array([1, 0, 0, 0]) });
-    }
     runBlock();
 
     const tick = processor.port.postMessage.mock.calls.find(([msg]) => msg.type === 'TICK')!;
-    expect(tick[0].activeTrackIds).toEqual([1, 8, 10]);
-    expect(engine.exports.engine_update_grid).toHaveBeenCalledWith(1, 10, expect.any(Number), 192);
+    expect(tick[0]).toEqual({
+      type: 'TICK',
+      beatIndex: 191,
+      currentBpm: 120,
+      activeMask: (1 << 0) | (1 << 4) | (1 << 11) | (1 << 12),
+    });
+    expect('activeTrackIds' in tick[0]).toBe(false);
   });
 
-  it('reports tracks 11 and 12 on a tick', async () => {
+  it('forwards UPDATE_GRID bytes directly to engine_update_grid and frees the heap buffer', async () => {
     const engine = fakeEngine();
-    engine.tickOnBlocks = new Set([1]);
-    const { processor, send, runBlock } = await startProcessor(engine);
+    let sent: number[] = [];
+    engine.exports.engine_update_grid.mockImplementation((_ptr: number, _track: number, stepsPtr: number, length: number) => {
+      sent = Array.from(new Uint8Array(engine.exports.memory.buffer, stepsPtr, length));
+    });
+    const { send } = await startProcessor(engine);
 
-    for (const trackId of [11, 12]) {
-      send({ type: 'UPDATE_GRID', trackId, steps: new Uint8Array([1, 0, 0, 0]) });
-    }
-    runBlock();
+    const steps = new Uint8Array(192);
+    steps[0] = 1;
+    steps[191] = 2;
+    send({ type: 'UPDATE_GRID', trackId: 12, steps });
 
-    const tick = processor.port.postMessage.mock.calls.find(([msg]) => msg.type === 'TICK')!;
-    expect(tick[0].activeTrackIds).toEqual([11, 12]);
     expect(engine.exports.engine_update_grid).toHaveBeenCalledWith(1, 12, expect.any(Number), 192);
+    expect(sent[0]).toBe(1);
+    expect(sent[191]).toBe(2);
+    expect(engine.exports.engine_free_buf).toHaveBeenCalledWith(expect.any(Number), 192);
   });
 
   it('sends a LOAD_TAKE message to engine_load_take with its samples in the heap', async () => {
@@ -198,22 +211,6 @@ describe('Worklet', () => {
     expect(engine.exports.engine_free_buf).toHaveBeenCalledTimes(2);
   });
 
-  it('reports the tracks of a step past 32', async () => {
-    const engine = fakeEngine();
-    engine.tickOnBlocks = new Set([1]);
-    engine.tickStep = 63;
-    const { processor, send, runBlock } = await startProcessor(engine);
-
-    const steps = new Uint8Array(64);
-    steps[63] = 1;
-    send({ type: 'UPDATE_GRID', trackId: 2, steps });
-    runBlock();
-
-    const tick = processor.port.postMessage.mock.calls.find(([msg]) => msg.type === 'TICK')!;
-    expect(tick[0].beatIndex).toBe(63);
-    expect(tick[0].activeTrackIds).toEqual([2]);
-  });
-
   it('restarts the pattern in the engine', async () => {
     const engine = fakeEngine();
     const { send } = await startProcessor(engine);
@@ -221,58 +218,29 @@ describe('Worklet', () => {
     expect(engine.exports.engine_restart_pattern).toHaveBeenCalledWith(1);
   });
 
-  it('passes the bar count to the engine', async () => {
-    const engine = fakeEngine();
-    const { send } = await startProcessor(engine);
-    send({ type: 'SET_BARS', bars: 4 });
-    expect(engine.exports.engine_set_bars).toHaveBeenCalledWith(1, 4);
-  });
-
-  it('tup_12 sends SET_STEP_UNITS to the engine with the units in the heap', async () => {
-    const engine = fakeEngine();
-    let heard: number[] = [];
-    engine.exports.engine_set_step_units.mockImplementation((_ptr: number, unitsPtr: number, length: number) => {
-      heard = Array.from(new Uint8Array(engine.exports.memory.buffer, unitsPtr, length));
-    });
-    const { send } = await startProcessor(engine);
-    const units = new Uint8Array([12, 12, 12, 12, 16, 16, 16, 8, 8, 8, 8, 8, 8, 12, 12, 12, 12]);
-
-    send({ type: 'SET_STEP_UNITS', units });
-
-    expect(engine.exports.engine_set_step_units).toHaveBeenCalledWith(1, expect.any(Number), 17);
-    expect(heard).toEqual([...units]);
-    expect(engine.exports.engine_free_buf).toHaveBeenCalledWith(expect.any(Number), 17);
-  });
-
-  it('tup_12 calls the shipped engine_set_step_units with the arguments it takes', async () => {
+  it('tup_12 sends COMMIT_PATTERN to engine_commit_pattern with exact shipped arity', async () => {
     const wasm = fs.readFileSync(path.resolve(__dirname, '../public/pkg/metrorig_audio_bg.wasm'));
     const shipped = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports as Record<string, Function>;
     const engine = fakeEngine();
+    let heard: number[] = [];
+    engine.exports.engine_commit_pattern.mockImplementation(
+      (_ptr: number, _ml: number, _bars: number, _cells: number, dataPtr: number, dataLen: number) => {
+        heard = Array.from(new Uint8Array(engine.exports.memory.buffer, dataPtr, dataLen));
+        return 1;
+      }
+    );
     const { send } = await startProcessor(engine);
-    send({ type: 'SET_STEP_UNITS', units: new Uint8Array([16, 16, 16]) });
-    expect(engine.exports.engine_set_step_units.mock.calls[0]).toHaveLength(shipped.engine_set_step_units.length);
-  });
+    const cells = 17;
+    const data = new Uint8Array(cells * 14);
+    data.set([12, 12, 12, 12, 16, 16, 16, 8, 8, 8, 8, 8, 8, 12, 12, 12, 12], 0);
+    data[cells * 3 + 4] = 2; // Track 2, cell 4
 
-  it('tup_17 mirrors a grid of 192 cells and reports a tick on the last', async () => {
-    const engine = fakeEngine();
-    engine.tickOnBlocks = new Set([1]);
-    engine.tickStep = 191;
-    let sent: number[] = [];
-    engine.exports.engine_update_grid.mockImplementation((_ptr: number, _track: number, stepsPtr: number, length: number) => {
-      sent = Array.from(new Uint8Array(engine.exports.memory.buffer, stepsPtr, length));
-    });
-    const { processor, send, runBlock } = await startProcessor(engine);
+    send({ type: 'COMMIT_PATTERN', measureLength: 16, bars: 1, cells, data });
 
-    const steps = new Uint8Array(192);
-    steps[191] = 2;
-    send({ type: 'UPDATE_GRID', trackId: 4, steps });
-    runBlock();
-
-    expect(engine.exports.engine_update_grid).toHaveBeenCalledWith(1, 4, expect.any(Number), 192);
-    expect(sent[191]).toBe(2);
-    const tick = processor.port.postMessage.mock.calls.find(([msg]) => msg.type === 'TICK')!;
-    expect(tick[0].beatIndex).toBe(191);
-    expect(tick[0].activeTrackIds).toEqual([4]);
+    expect(engine.exports.engine_commit_pattern).toHaveBeenCalledWith(1, 16, 1, 17, expect.any(Number), 17 * 14);
+    expect(engine.exports.engine_commit_pattern.mock.calls[0]).toHaveLength(shipped.engine_commit_pattern.length);
+    expect(heard).toEqual([...data]);
+    expect(engine.exports.engine_free_buf).toHaveBeenCalledWith(expect.any(Number), 17 * 14);
   });
 
   it('rt_02 reuses heap views', async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Session } from '../../src/app/session';
-import type { EnginePort } from '../../src/app/ports';
+import type { EnginePort, PatternSnapshot, TickDetail } from '../../src/app/ports';
 import type { Database } from '../../src/storage/database';
 import type { PreferenceKey, PreferenceStore } from '../../src/storage/preferences';
 import type { CustomGroove, Preset, TrainerSettings } from '../../src/domain/preset';
@@ -16,17 +16,23 @@ import type { KeyTarget } from '../../src/domain/tempo';
 
 type Call = { method: string; args: any[] };
 
-class FakeEngine extends EventTarget implements EnginePort {
+class FakeEngine implements EnginePort {
   calls: Call[] = [];
+  private tickListeners = new Set<(tick: TickDetail) => void>();
   private record = (method: string, args: any[]) => { this.calls.push({ method, args }); };
   init(wasmUrl: string, workletUrl: string) { this.record('init', [wasmUrl, workletUrl]); return Promise.resolve(); }
   resumeContext() { this.record('resumeContext', []); return Promise.resolve(); }
   start() { this.record('start', []); }
   stop() { this.record('stop', []); }
   setBpm(bpm: number) { this.record('setBpm', [bpm]); }
-  setMeasureLength(length: number) { this.record('setMeasureLength', [length]); }
-  setBars(bars: number) { this.record('setBars', [bars]); }
-  setStepUnits(units: Uint8Array) { this.record('setStepUnits', [[...units]]); }
+  commitPattern(pattern: PatternSnapshot) {
+    this.record('commitPattern', [{
+      measureLength: pattern.measureLength,
+      bars: pattern.bars,
+      stepUnits: [...pattern.stepUnits],
+      grids: pattern.grids.map(grid => [...grid]),
+    }]);
+  }
   restartPattern() { this.record('restartPattern', []); }
   updateGrid(trackId: number, steps: Uint8Array) { this.record('updateGrid', [trackId, [...steps]]); }
   setTrainer(settings: TrainerSettings) { this.record('setTrainer', [settings]); }
@@ -48,6 +54,13 @@ class FakeEngine extends EventTarget implements EnginePort {
   }
   sampleRate() { return 44100; }
   visualDelayMs() { return 0; }
+  onTick(listener: (tick: TickDetail) => void) {
+    this.tickListeners.add(listener);
+    return () => this.tickListeners.delete(listener);
+  }
+  emitTick(tick: TickDetail) {
+    this.tickListeners.forEach(listener => listener(tick));
+  }
 
   sent(method: string) {
     return this.calls.filter(call => call.method === method).map(call => call.args);
@@ -167,15 +180,15 @@ describe('Session', () => {
 
     expect(session.preset.name).toBe('Rock Groove');
     expect(engine.sent('setBpm')).toEqual([[rock.bpm]]);
-    expect(engine.sent('setMeasureLength')).toEqual([[16]]);
-    expect(engine.sent('setBars')).toEqual([[1]]);
+    const [committed] = engine.sent('commitPattern').at(-1)!;
+    expect(committed.measureLength).toBe(16);
+    expect(committed.bars).toBe(1);
     expect(engine.sent('replaceTrainer')).toEqual([[rock.trainerSettings]]);
-    const grids = new Map(engine.sent('updateGrid').map(([trackId, steps]) => [trackId, steps]));
-    expect([...grids.keys()].sort((a, b) => a - b)).toEqual(TRACKS.map(track => track.id).sort((a, b) => a - b));
-    expect(grids.get(1)).toEqual(rock.gridData[1]);
-    expect(grids.get(2)).toEqual(rock.gridData[2]);
+    expect(committed.grids).toHaveLength(TRACKS.length);
+    expect(committed.grids[1]).toEqual(rock.gridData[1]);
+    expect(committed.grids[2]).toEqual(rock.gridData[2]);
     // Every track: the preset's steps, or a silent bar for a track the preset leaves out
-    TRACKS.forEach(({ id }) => expect(grids.get(id), `track ${id}`).toEqual(rock.gridData[id] ?? new Array(16).fill(0)));
+    TRACKS.forEach(({ id }) => expect(committed.grids[id], `track ${id}`).toEqual(rock.gridData[id] ?? new Array(16).fill(0)));
     expect(session.selectedPresetValue).toBe('factory:rock');
     expect(session.hasUnsavedEdits).toBe(false);
   });
@@ -214,11 +227,11 @@ describe('Session', () => {
     expect(session.preset.measureLength).toBe(song.measureLength);
     expect(session.preset.gridData).toEqual(expected.gridData);
     expect(engine.sent('setBpm')).toEqual([[song.bpm]]);
-    expect(engine.sent('setMeasureLength')).toEqual([[song.measureLength]]);
-    // Every track of the song reaches the engine
-    const grids = new Map(engine.sent('updateGrid').map(([trackId, steps]) => [trackId, steps]));
-    expect([...grids.keys()].sort((a, b) => a - b)).toEqual(TRACKS.map(track => track.id).sort((a, b) => a - b));
-    TRACKS.forEach(({ id }) => expect(grids.get(id), `track ${id}`).toEqual(expected.gridData[id]));
+    const [committed] = engine.sent('commitPattern').at(-1)!;
+    expect(committed.measureLength).toBe(song.measureLength);
+    // Every track of the song reaches the engine in one atomic commit
+    expect(committed.grids).toHaveLength(TRACKS.length);
+    TRACKS.forEach(({ id }) => expect(committed.grids[id], `track ${id}`).toEqual(expected.gridData[id]));
     expect(session.selectedPresetValue).toBe(`song:${song.id}`);
   });
 
@@ -352,7 +365,7 @@ describe('Session', () => {
     await flush();
 
     expect(engine.methods()).toEqual(expect.arrayContaining([
-      'init', 'loadSample', 'loadTake', 'setClickMode', 'setBpm', 'setMeasureLength', 'setBars', 'updateGrid',
+      'init', 'loadSample', 'loadTake', 'setClickMode', 'setBpm', 'commitPattern', 'updateGrid',
       'replaceTrainer', 'start', 'setTrainer', 'padPlay', 'padVolume', 'padLoadBegin', 'padLoad', 'padLoadEnd',
     ]));
     expect(engine.sent('loadSample')).toContainEqual([0, '/woodblock.wav']);
@@ -546,7 +559,7 @@ describe('Stadium tempo', () => {
   it('TMP-15 a step after the Trainer is turned off during playback starts from the ramp\'s tempo', async () => {
     const { session, engine } = setup();
     const live = (bpm: number) =>
-      engine.dispatchEvent(new CustomEvent('tick', { detail: { beatIndex: 0, currentBpm: bpm, activeTrackIds: [] } }));
+      engine.emitTick({ beatIndex: 0, currentBpm: bpm, activeTrackIds: [] });
     const play = async () => { session.togglePlay(); await flush(); };
     const rampTo = (bpm: number, settings: TrainerSettings = trainer) => {
       session.setTrainer(settings);
@@ -659,16 +672,12 @@ const TRIPLET_BAR = {
   },
 };
 
-// The calls since the engine last took the bar length, in order
-// Each cell-length list the engine got, in order
-const unitsSent = (engine: FakeEngine) => engine.sent('setStepUnits').map(([sent]) => sent);
-
-function layoutCalls(engine: FakeEngine) {
-  return engine.calls.filter(call => ['setMeasureLength', 'setBars', 'setStepUnits', 'updateGrid'].includes(call.method));
-}
+// Each atomic pattern commit the engine got, in order
+const commitsSent = (engine: FakeEngine) => engine.sent('commitPattern').map(([sent]) => sent);
+const unitsSent = (engine: FakeEngine) => commitsSent(engine).map(sent => sent.stepUnits);
 
 describe('Session', () => {
-  it('sends each cell\'s length after the bar length and the bars on Play', async () => {
+  it('commits meter, bars, cell units and all 13 tracks atomically on Play', async () => {
     const { session, engine, database } = setup();
     // A stored 4/4 bar whose beat 2 is a triplet: 15 cells, with the snare on the triplet
     await database.savePreset({
@@ -683,20 +692,18 @@ describe('Session', () => {
     session.togglePlay();
     await flush();
 
-    // Play sends the layout each time it syncs the engine, every time with the triplet
-    expect(unitsSent(engine).length).toBeGreaterThan(0);
-    unitsSent(engine).forEach(sent => expect(sent).toEqual(units([4, STRAIGHT], [3, TRIPLET], [8, STRAIGHT])));
-    const calls = layoutCalls(engine).map(call => call.method);
-    const unitsAt = calls.lastIndexOf('setStepUnits');
-    expect(calls.lastIndexOf('setMeasureLength')).toBeLessThan(unitsAt);
-    expect(calls.lastIndexOf('setBars')).toBeLessThan(unitsAt);
-    // Every track follows the units, padded to the pattern's 15 cells when the preset leaves it out
-    const grids = layoutCalls(engine).slice(unitsAt + 1);
-    expect(grids.map(call => call.args[0]).sort((a, b) => a - b)).toEqual(TRACKS.map(track => track.id).sort((a, b) => a - b));
-    const sent = new Map(grids.map(call => [call.args[0], call.args[1]]));
-    expect(sent.get(2)).toEqual([0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(sent.get(1)).toEqual(new Array(15).fill(0));
-    TRACKS.forEach(({ id }) => expect(sent.get(id), `track ${id}`).toHaveLength(15));
+    // Play commits the full pattern atomically, every time with the triplet and all 13 tracks
+    const commits = commitsSent(engine);
+    expect(commits.length).toBeGreaterThan(0);
+    commits.forEach(sent => {
+      expect(sent.measureLength).toBe(16);
+      expect(sent.bars).toBe(1);
+      expect(sent.stepUnits).toEqual(units([4, STRAIGHT], [3, TRIPLET], [8, STRAIGHT]));
+      expect(sent.grids).toHaveLength(TRACKS.length);
+      expect(sent.grids[2]).toEqual([0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+      expect(sent.grids[1]).toEqual(new Array(15).fill(0));
+      TRACKS.forEach(({ id }) => expect(sent.grids[id], `track ${id}`).toHaveLength(15));
+    });
   });
 
   it('sends straight cells for a pattern with no tuplet', async () => {
@@ -707,7 +714,7 @@ describe('Session', () => {
     unitsSent(engine).forEach(sent => expect(sent).toEqual(units([16, STRAIGHT])));
   });
 
-  it('sends the cell lengths and every track after each tuplet edit', async () => {
+  it('commits the cell lengths and every track atomically after each tuplet edit', async () => {
     const { session, engine } = await startedEngine();
     session.togglePlay();
     await flush();
@@ -717,19 +724,17 @@ describe('Session', () => {
     session.editStep(2, 4); // Snare triplet on beat 2
 
     expect(unitsSent(engine)).toEqual([units([4, STRAIGHT], [3, TRIPLET], [8, STRAIGHT])]);
-    let calls = layoutCalls(engine);
-    expect(calls[0].method).toBe('setStepUnits');
-    let sent = new Map(calls.slice(1).map(call => [call.args[0], call.args[1]]));
-    expect([...sent.keys()].sort((a, b) => a - b)).toEqual(TRACKS.map(track => track.id).sort((a, b) => a - b));
-    expect(sent.get(2)).toEqual([0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(sent.get(0)).toEqual([2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]); // The click stays on each beat
+    expect(engine.sent('updateGrid')).toEqual([]);
+    let sent = commitsSent(engine).at(-1)!;
+    expect(sent.grids).toHaveLength(TRACKS.length);
+    expect(sent.grids[2]).toEqual([0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(sent.grids[0]).toEqual([2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]); // The click stays on each beat
 
     engine.calls.length = 0;
     session.selectFigure(figureOf('sextuplet'));
     session.editStep(1, 8); // Kick sextuplet on beat 3
     expect(unitsSent(engine)).toEqual([units([4, STRAIGHT], [3, TRIPLET], [6, SEXTUPLET], [4, STRAIGHT])]);
-    expect(layoutCalls(engine)[0].method).toBe('setStepUnits');
-    expect(engine.sent('updateGrid').every(([, steps]) => steps.length === 17)).toBe(true);
+    expect(commitsSent(engine)[0].grids.every((steps: number[]) => steps.length === 17)).toBe(true);
 
     // Back to straight cells: the beat returns to 4 units of 12
     engine.calls.length = 0;
@@ -740,10 +745,9 @@ describe('Session', () => {
       units([8, STRAIGHT], [6, SEXTUPLET], [4, STRAIGHT]),
       units([16, STRAIGHT]),
     ]);
-    calls = layoutCalls(engine);
-    sent = new Map(calls.slice(calls.map(call => call.method).lastIndexOf('setStepUnits') + 1).map(call => [call.args[0], call.args[1]]));
-    expect(sent.get(2)).toEqual([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(sent.get(1)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    sent = commitsSent(engine).at(-1)!;
+    expect(sent.grids[2]).toEqual([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(sent.grids[1]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('sends one track and no cell lengths for an edit that keeps every beat\'s kind', async () => {
@@ -944,7 +948,7 @@ describe('Session', () => {
     session.togglePlay();
     await flush();
     const tick = (beatIndex: number) =>
-      engine.dispatchEvent(new CustomEvent('tick', { detail: { beatIndex, currentBpm: 120, activeTrackIds: [] } }));
+      engine.emitTick({ beatIndex, currentBpm: 120, activeTrackIds: [] });
     const grids: number[] = [];
     session.subscribe(change => { if (change === 'grid') grids.push(session.playBar); });
 
@@ -1100,23 +1104,24 @@ describe('Session', () => {
     const beforeGrid = session.preset.gridData;
     session.editStep(2, 4);
     expect(session.preset.gridData).not.toBe(beforeGrid);
-    expect(engine.sent('setStepUnits')).toHaveLength(0);
+    expect(engine.sent('commitPattern')).toHaveLength(0);
     expect(engine.sent('updateGrid')).toHaveLength(1);
     expect(engine.sent('updateGrid')[0][0]).toBe(2);
 
-    // Figure edit that changes beat cells triggers layout sync (setStepUnits + all 13 tracks)
+    // Figure edit that changes beat cells triggers one atomic commitPattern with all 13 tracks
     engine.calls.length = 0;
     session.selectFigure(figureOf('triplet'));
     session.editStep(2, 4);
     expect(session.preset.beatCells).toEqual([[4, 3, 4, 4]]);
-    expect(engine.sent('setStepUnits')).toHaveLength(1);
-    expect(engine.sent('updateGrid')).toHaveLength(TRACKS.length);
+    expect(engine.sent('commitPattern')).toHaveLength(1);
+    expect(engine.sent('commitPattern')[0][0].grids).toHaveLength(TRACKS.length);
+    expect(engine.sent('updateGrid')).toHaveLength(0);
 
     // Figure edit on an already-triplet beat keeps layout unchanged and sends only that track
     engine.calls.length = 0;
     session.selectFigure(figureOf('triplet_rest'));
     session.editStep(1, 4);
-    expect(engine.sent('setStepUnits')).toHaveLength(0);
+    expect(engine.sent('commitPattern')).toHaveLength(0);
     expect(engine.sent('updateGrid')).toHaveLength(1);
 
     // Speculative setTimeSignature checks unchanged/too-long before confirm, and keeps 4-bar preset intact on decline
@@ -1216,7 +1221,7 @@ describe('Session', () => {
   it('deep_17 displayBpm precedence and pre-encoded catalog entries', async () => {
     const { session, engine } = setup();
     const tick = (bpm: number, beatIndex = 0) =>
-      engine.dispatchEvent(new CustomEvent('tick', { detail: { beatIndex, currentBpm: bpm, activeTrackIds: [] } }));
+      engine.emitTick({ beatIndex, currentBpm: bpm, activeTrackIds: [] });
 
     // Stopped: displayBpm is preset.bpm
     expect(session.displayBpm).toBe(120);
