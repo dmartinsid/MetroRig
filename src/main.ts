@@ -2,7 +2,8 @@
 import { MetronomeNode } from './audio/MetronomeNode';
 import { Session } from './app/session';
 import { keepAwake } from './app/keepAwake';
-import { openDatabase } from './storage/database';
+import type { Dialogs, EnginePort, Preferences, ScreenLock } from './app/ports';
+import { openDatabase, type Database } from './storage/database';
 import { browserPreferences } from './storage/preferences';
 import { mount as mountHeader } from './ui/header';
 import { mount as mountEditor } from './ui/editor';
@@ -12,27 +13,49 @@ import { mount as mountImprov } from './ui/improv';
 import workletUrl from './audio/metronome-processor?worker&url';
 import { ENGINE_WASM } from './domain/assets';
 
-const audioNode = new MetronomeNode();
-const session = new Session({
-  engine: audioNode,
-  database: openDatabase(),
-  prefs: browserPreferences,
-  dialogs: { confirm: message => confirm(message) },
-  wasmUrl: ENGINE_WASM,
-  workletUrl,
-  assetBase: import.meta.env.BASE_URL, // `/` on the dev server, `/MetroRig/` in the build
-});
+export interface BootDeps {
+  engine?: EnginePort;
+  database?: Database;
+  prefs?: Preferences;
+  dialogs?: Dialogs;
+  wasmUrl?: string;
+  workletUrl?: string;
+  assetBase?: string;
+  wakeLock?: ScreenLock | null;
+}
 
-// The screen stays on while MetroRig sounds, where the browser has a Wake Lock API
-keepAwake(session, 'wakeLock' in navigator ? { request: () => navigator.wakeLock.request('screen') } : null, {
-  visible: () => document.visibilityState === 'visible',
-  onVisible: listener => document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') listener();
-  }),
-});
+export function bootApp(deps: BootDeps = {}): Session {
+  const session = new Session({
+    engine: deps.engine ?? new MetronomeNode(),
+    database: deps.database ?? openDatabase(),
+    prefs: deps.prefs ?? browserPreferences,
+    dialogs: deps.dialogs ?? { confirm: message => confirm(message) },
+    wasmUrl: deps.wasmUrl ?? ENGINE_WASM,
+    workletUrl: deps.workletUrl ?? workletUrl,
+    assetBase: import.meta.env.BASE_URL, // `/` on the dev server, `/MetroRig/` in the build
+    ...(deps.assetBase === undefined ? {} : { assetBase: deps.assetBase }),
+  });
 
-mountHeader(session);
-mountEditor(session);
-mountStadium(session);
-mountGrooves(session);
-mountImprov(session);
+  // The screen stays on while MetroRig sounds, where the browser has a Wake Lock API
+  const lock = deps.wakeLock !== undefined
+    ? deps.wakeLock
+    : ('wakeLock' in navigator ? { request: () => navigator.wakeLock.request('screen') } : null);
+  keepAwake(session, lock, {
+    visible: () => document.visibilityState === 'visible',
+    onVisible: listener => document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') listener();
+    }),
+  });
+
+  mountHeader(session);
+  mountEditor(session);
+  mountStadium(session);
+  mountGrooves(session);
+  mountImprov(session);
+
+  return session;
+}
+
+if (typeof document !== 'undefined' && document.getElementById('grid-container')) {
+  bootApp();
+}

@@ -258,6 +258,7 @@ T18 → T19
 
 ### T8: Export explicit bootApp composition root in src/main.ts
 
+**Status**: ✅ Complete
 **What**: Refactor `src/main.ts` to export an explicit `bootApp(deps?)` composition function wiring `MetronomeNode`, `openDatabase()`, `browserPreferences`, `Session`, `keepAwake`, and the five UI screen mounts while preserving auto-boot in the browser and staying ≤150 lines; verify with `tests/app.test.ts` and `tests/layers.test.ts`.
 **Where**: `src/main.ts`
 **Depends on**: T7
@@ -266,10 +267,10 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/main.ts` exports `bootApp` and remains ≤150 lines
-- [ ] `tests/layers.test.ts` and `tests/app.test.ts` pass with `bootApp` exercised
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: all JS suites pass
+- [x] `src/main.ts` exports `bootApp` and remains ≤150 lines
+- [x] `tests/layers.test.ts` and `tests/app.test.ts` pass with `bootApp` exercised
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: all JS suites pass
 
 **Tests**: integration
 **Gate**: full

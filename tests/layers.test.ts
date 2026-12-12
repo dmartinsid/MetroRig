@@ -450,9 +450,16 @@ describe('Layers', () => {
     expect(missing).toEqual([]);
   });
 
-  it('main.ts holds at most 150 lines', () => {
-    const lines = fs.readFileSync(path.join(SRC, 'main.ts'), 'utf8').trimEnd().split('\n').length;
+  it('deep_13 main.ts exports bootApp within 150 lines', () => {
+    const source = fs.readFileSync(path.join(SRC, 'main.ts'), 'utf8');
+    const lines = source.trimEnd().split('\n').length;
     expect(lines).toBeGreaterThan(0);
     expect(lines).toBeLessThanOrEqual(150);
+    expect(source).toMatch(/export function bootApp\b/);
+    expect(source).toContain('openDatabase');
+    expect(source).not.toContain('StateManager');
+    for (const mountCall of ['mountHeader', 'mountEditor', 'mountStadium', 'mountGrooves', 'mountImprov', 'keepAwake']) {
+      expect(source, `main.ts should wire ${mountCall}`).toContain(mountCall);
+    }
   });
 });

@@ -4577,4 +4577,34 @@ describe('Deep Architecture', () => {
     expect(document.querySelectorAll('.step-cell')).toHaveLength(13 * 15);
     expect(document.querySelector('.tuplet-label')?.textContent).toBe('3');
   });
+
+  it('bootApp composes injected dependencies and mounts all five screens', async () => {
+    document.documentElement.innerHTML = '';
+    vi.resetModules();
+    const { bootApp } = await import('../src/main');
+
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8')
+      .replace(/<link[^>]*stylesheet[^>]*>/g, '');
+    document.documentElement.innerHTML = html;
+
+    const savedPresets: any[] = [];
+    const session = bootApp({
+      database: {
+        savePreset: async p => { savedPresets.push(p); },
+        getAllPresets: async () => savedPresets,
+        saveGroove: async () => {},
+        getAllGrooves: async () => [],
+      },
+      wakeLock: null,
+    });
+
+    expect(session.view).toBe('stadium');
+    expect(document.querySelectorAll('.track-label')).toHaveLength(13);
+    expect(document.querySelectorAll('.chord-btn').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.clock-slice').length).toBeGreaterThan(0);
+
+    await session.savePreset('Booted Preset');
+    expect(savedPresets).toHaveLength(1);
+    expect(savedPresets[0].name).toBe('Booted Preset');
+  });
 });
