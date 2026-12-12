@@ -1,6 +1,5 @@
 import { withBase } from '../domain/assets';
 import type { ChordId } from '../domain/chords';
-import { TRACKS } from '../domain/kit';
 import { timeSignatureOf } from '../domain/meter';
 import { createTrackMix, toggleMute, toggleSolo, type TrackMix } from '../domain/mix';
 import {
@@ -66,7 +65,6 @@ const VIEW_MODES: readonly ViewMode[] = ['stadium', 'editor', 'grooves', 'improv
 
 // Every rule the page runs, behind the commands the screens call. The engine and the storage come in as arguments
 export class Session {
-  private engine: EnginePort;
   private database: Database;
   private prefs: Preferences;
   private dialogs: Dialogs;
@@ -109,7 +107,6 @@ export class Session {
   readonly factoryGrooves = FACTORY_GROOVES;
 
   constructor({ engine, database, prefs, dialogs, wasmUrl, workletUrl, assetBase = '/' }: SessionOptions) {
-    this.engine = engine;
     this.database = database;
     this.prefs = prefs;
     this.dialogs = dialogs;
@@ -130,9 +127,8 @@ export class Session {
       sendPadVolume: () => this.transport.sendPadVolume(),
       changed: () => this.emit('improv'),
     });
-    engine.addEventListener('tick', (e) => {
-      const detail = (e as CustomEvent<TickDetail>).detail;
-      this.visualScheduler.schedule(() => this.onTick(detail), this.engine.visualDelayMs());
+    this.transport.onTick((detail) => {
+      this.visualScheduler.schedule(() => this.onTick(detail), this.transport.visualDelayMs());
     });
   }
 
@@ -146,10 +142,6 @@ export class Session {
 
   get view(): ViewMode {
     return this._view;
-  }
-
-  get isAudioInit(): boolean {
-    return this.transport.isAudioInit;
   }
 
   subscribe(listener: (change: SessionChange) => void): () => void {
@@ -167,11 +159,11 @@ export class Session {
   }
 
   sampleRate(): number {
-    return this.engine.sampleRate();
+    return this.transport.sampleRate();
   }
 
   latencyMs(): number {
-    return this.engine.visualDelayMs();
+    return this.transport.visualDelayMs();
   }
 
   startEngine(): Promise<void> {
@@ -184,7 +176,7 @@ export class Session {
     this.isStarting = !this._isPlaying;
     this.transport.initAudio().then(() => {
       if (this._isPlaying) {
-        this.engine.stop();
+        this.transport.stop();
         this._isPlaying = false;
         this.rampedBpm = null; // The next Play starts from the preset
         this.lastTick = null; // Nor is this run's last tempo the next run's
@@ -196,11 +188,13 @@ export class Session {
       } else {
         this.viewBar = 0; // A bar pressed while stopped gives way to the first bar in play
         this.transport.syncAudioSettings();
-        this.engine.start();
+        this.transport.start();
         this._isPlaying = true;
       }
       this.emit('playback');
       if (this._isPlaying) this.startPracticeTimer();
+    }).catch(() => {
+      // Transport clears its pending init promise on failure so the next gesture retries cleanly
     }).finally(() => {
       this.isStarting = false;
     });
@@ -249,7 +243,7 @@ export class Session {
   setBpm(bpm: number) {
     this.preset.bpm = bpm;
     this.rampedBpm = null; // The engine now plays this tempo
-    if (this.transport.isAudioInit) this.engine.setBpm(bpm);
+    this.transport.setBpm(bpm);
     this.emit('tempo');
     this.markEdited();
   }
@@ -281,12 +275,10 @@ export class Session {
   async setClickSound(sound: string) {
     this.clickSound = sound;
     this.prefs.set('clickSound', sound);
-    if (this.transport.isAudioInit) {
-      try {
-        await this.transport.syncClickSound();
-      } catch (err) {
-        console.error("Failed to sync click sound on selector change:", err);
-      }
+    try {
+      await this.transport.syncClickSound();
+    } catch (err) {
+      console.error("Failed to sync click sound on selector change:", err);
     }
   }
 
@@ -355,7 +347,7 @@ export class Session {
     this.replacePattern(outcome.pattern);
     // A beat that changed kind moves every track's cells
     if (outcome.layoutChanged) this.transport.syncLayout();
-    else if (this.transport.isAudioInit) this.transport.sendTrack(trackId);
+    else this.transport.sendTrack(trackId);
     this.emit('grid');
     this.markEdited();
   }
@@ -380,7 +372,7 @@ export class Session {
   }
 
   private sendMix() {
-    if (this.transport.isAudioInit) TRACKS.forEach(({ id }) => this.transport.sendTrack(id));
+    this.transport.syncMix();
     this.emit('mix');
   }
 
@@ -442,7 +434,7 @@ export class Session {
 
     this.transport.syncAudioSettings();
     // A pattern of 4 bars starts from its first bar, without touching the pulse
-    if (this.transport.isAudioInit && this._isPlaying && barCount(preset) > 1) this.engine.restartPattern();
+    if (this._isPlaying && barCount(preset) > 1) this.transport.restartPattern();
 
     this.hasUnsavedEdits = false;
     this.selectedPresetValue = this.selectorValue;
