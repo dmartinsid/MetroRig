@@ -2,10 +2,31 @@ import { getBeatForStep, getBeatsPerMeasure } from './meter';
 
 // A pattern's bar layout (AD-029): measureLength counts a bar's straight sixteenths, and beatCells,
 // when present, holds each bar's cells per beat: 4 straight, 3 triplet or 6 sextuplet, in /4 only
-export type Layout = { timeSignature: string; measureLength: number; bars?: number; beatCells?: number[][] };
+export type Layout = {
+  readonly timeSignature: string;
+  readonly measureLength: number;
+  readonly bars?: number;
+  readonly beatCells?: readonly (readonly number[])[];
+};
+
+export interface CellLocation {
+  readonly bar: number;
+  readonly beat: number;
+  readonly index: number;
+  readonly cells: number;
+  readonly inBar: number;
+  readonly span: readonly [number, number];
+}
+
+export interface ReLayResult {
+  readonly changed: boolean;
+  readonly beatCells?: number[][];
+  readonly gridData: Record<number, number[]>;
+}
 
 export const MAX_BAR_CELLS = 48;
 export const MAX_PATTERN_CELLS = 192;
+export const VALID_TUPLET_CELLS = new Set([3, 4, 6]);
 
 const STRAIGHT_UNITS = 12; // A cell's length in twelfths of a sixteenth: a straight cell is one sixteenth
 
@@ -19,7 +40,7 @@ function barsOf(p: Layout): number {
 }
 
 // The cells of each beat when every beat is straight: a beat holds the sixteenths that fall in it
-function straightBeatCells(p: Layout): number[] {
+export function straightBeatCells(p: Layout): number[] {
   const beats = getBeatsPerMeasure(p.timeSignature, p.measureLength);
   const cells = new Array(beats).fill(0);
   for (let step = 0; step < p.measureLength; step++) cells[getBeatForStep(step, p.measureLength, beats)]++;
@@ -29,6 +50,21 @@ function straightBeatCells(p: Layout): number[] {
 export function barBeatCells(p: Layout, bar: number): number[] {
   const stored = p.beatCells?.[bar];
   return stored && isTupletSignature(p.timeSignature) ? [...stored] : straightBeatCells(p);
+}
+
+// Normalizes beatCells for a layout: returns undefined for non-/4 signatures or when every beat is straight
+export function canonicalBeatCells(p: Layout, candidate?: readonly (readonly number[])[]): number[][] | undefined {
+  if (!isTupletSignature(p.timeSignature)) return undefined;
+  const straight = straightBeatCells(p);
+  const bars = barsOf(p);
+  const source = candidate ?? p.beatCells;
+  if (!source) return undefined;
+  const rows = Array.from({ length: bars }, (_, b) => {
+    const row = source[b];
+    if (!row || row.length !== straight.length) return [...straight];
+    return row.map((cells, i) => (VALID_TUPLET_CELLS.has(cells) ? cells : straight[i]));
+  });
+  return rows.every(row => row.every(n => n === 4)) ? undefined : rows;
 }
 
 export function barCells(p: Layout, bar: number): number {
@@ -46,9 +82,11 @@ export function patternCells(p: Layout): number {
   return barOffset(p, barsOf(p));
 }
 
-// A pattern cell's bar, beat, place in its beat, its beat's cell count and its place in the bar
-export function locateCell(p: Layout, cell: number): { bar: number; beat: number; index: number; cells: number; inBar: number } | null {
+// A pattern cell's bar, beat, place in its beat, its beat's cell count, place in the bar, and fractional bar span
+export function locateCell(p: Layout, cell: number): CellLocation | null {
   if (cell < 0) return null;
+  const straight = straightBeatCells(p);
+  const total = p.measureLength * STRAIGHT_UNITS;
   let start = 0;
   for (let bar = 0; bar < barsOf(p); bar++) {
     const inBar = cell - start;
@@ -56,9 +94,23 @@ export function locateCell(p: Layout, cell: number): { bar: number; beat: number
     const length = beats.reduce((sum, cells) => sum + cells, 0);
     if (inBar < length) {
       let index = inBar;
+      let beatUnitStart = 0;
       for (let beat = 0; beat < beats.length; beat++) {
-        if (index < beats[beat]) return { bar, beat, index, cells: beats[beat], inBar };
-        index -= beats[beat];
+        const beatCount = beats[beat];
+        const cellUnits = beatCount === straight[beat] ? STRAIGHT_UNITS : (STRAIGHT_UNITS * straight[beat]) / beatCount;
+        if (index < beatCount) {
+          const unitStart = beatUnitStart + index * cellUnits;
+          return {
+            bar,
+            beat,
+            index,
+            cells: beatCount,
+            inBar,
+            span: [unitStart / total, (unitStart + cellUnits) / total] as const,
+          };
+        }
+        index -= beatCount;
+        beatUnitStart += beatCount * cellUnits;
       }
     }
     start += length;
@@ -98,26 +150,58 @@ function nearestCell(k: number, from: number, to: number): number {
   return best;
 }
 
-// Re-lays one beat of one bar as cells on every track: each hit moves to the nearest new cell,
-// and on a clash the stronger stays. beatCells is dropped once every beat is straight again
-export function setBeatCells(p: Layout & { gridData: Record<number, number[]> }, bar: number, beat: number, cells: number): void {
-  if (!isTupletSignature(p.timeSignature)) return;
+// Purely resamples one beat's cell slice from `from` cells to `to` cells: each hit moves to the nearest
+// new cell (earlier on a tie) and clashes keep the stronger hit.
+export function resampleBeat(beatSteps: readonly number[], from: number, to: number): number[] {
+  if (from === to) return [...beatSteps.slice(0, from)];
+  const moved = new Array<number>(to).fill(0);
+  for (let k = 0; k < from; k++) {
+    const value = beatSteps[k] ?? 0;
+    const j = nearestCell(k, from, to);
+    if ((STRENGTH[value] ?? 0) > STRENGTH[moved[j]]) moved[j] = value;
+  }
+  return moved;
+}
+
+// Purely re-lays one beat of one bar as `cells` on every track without mutating the input.
+// Returns the updated canonical beatCells (omitted when all beats are straight) and new gridData.
+export function reLayBeat(
+  p: Layout & { readonly gridData: Readonly<Record<number, readonly number[]>> },
+  bar: number,
+  beat: number,
+  cells: number,
+): ReLayResult {
+  const cloneGrid = (): Record<number, number[]> => {
+    const copy: Record<number, number[]> = {};
+    for (const [trackId, steps] of Object.entries(p.gridData)) copy[Number(trackId)] = [...steps];
+    return copy;
+  };
+  if (!isTupletSignature(p.timeSignature) || !VALID_TUPLET_CELLS.has(cells)) {
+    return { changed: false, beatCells: canonicalBeatCells(p), gridData: cloneGrid() };
+  }
   const beats = barBeatCells(p, bar);
   const from = beats[beat];
-  if (from === undefined || from === cells) return;
+  if (from === undefined || from === cells) {
+    return { changed: false, beatCells: canonicalBeatCells(p), gridData: cloneGrid() };
+  }
 
   const start = barOffset(p, bar) + beats.slice(0, beat).reduce((sum, n) => sum + n, 0);
+  const gridData: Record<number, number[]> = {};
   for (const [trackId, steps] of Object.entries(p.gridData)) {
-    const moved = new Array(cells).fill(0);
-    steps.slice(start, start + from).forEach((value, k) => {
-      const j = nearestCell(k, from, cells);
-      if ((STRENGTH[value] ?? 0) > STRENGTH[moved[j]]) moved[j] = value;
-    });
-    p.gridData[Number(trackId)] = [...steps.slice(0, start), ...moved, ...steps.slice(start + from)];
+    const moved = resampleBeat(steps.slice(start, start + from), from, cells);
+    gridData[Number(trackId)] = [...steps.slice(0, start), ...moved, ...steps.slice(start + from)];
   }
 
   const layout = Array.from({ length: barsOf(p) }, (_, b) => barBeatCells(p, b));
   layout[bar][beat] = cells;
-  if (layout.every(barBeats => barBeats.every(n => n === 4))) delete p.beatCells;
-  else p.beatCells = layout;
+  return { changed: true, beatCells: canonicalBeatCells(p, layout), gridData };
+}
+
+// Mutable bridge kept only until T2/T3 migrate remaining callers to the deep immutable Pattern module
+export function setBeatCells(p: { timeSignature: string; measureLength: number; bars?: number; beatCells?: number[][]; gridData: Record<number, number[]> }, bar: number, beat: number, cells: number): void {
+  const result = reLayBeat(p, bar, beat, cells);
+  if (!result.changed) return;
+  for (const [trackId, steps] of Object.entries(result.gridData)) p.gridData[Number(trackId)] = steps;
+  if (result.beatCells) p.beatCells = result.beatCells;
+  else delete p.beatCells;
 }

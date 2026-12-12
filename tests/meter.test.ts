@@ -30,14 +30,24 @@ describe('Meter', () => {
     expect(isSustainedStep(steps, 14, sextuplet)).toBe(false); // Beat 4
   });
 
-  it('straight beat cells give the same answers as the bar length and beats', () => {
+  it('deep_04 isSustainedStep accepts beatCells without legacy numeric overload', () => {
+    // Function signature has 3 parameters (steps, step, beatCells) with no 4-arg numeric overload
+    expect(isSustainedStep.length).toBe(3);
+
     const gallop = [1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (let step = 0; step < 16; step++) {
-      expect(isSustainedStep(gallop, step, [4, 4, 4, 4]), `step ${step}`).toBe(isSustainedStep(gallop, step, 16, 4));
-    }
+    expect(isSustainedStep(gallop, 1, [4, 4, 4, 4])).toBe(true);
+    expect(isSustainedStep(gallop, 0, [4, 4, 4, 4])).toBe(false);
+    expect(isSustainedStep(gallop, 2, [4, 4, 4, 4])).toBe(false);
+    expect(isSustainedStep(gallop, 5, [4, 4, 4, 4])).toBe(false);
+
     const sevenEight = [1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+    // Beat 1 (steps 2,3) has two hits (both hits, not sustained); beats with 1 hit sustain nothing
+    const expectedSevenEight = new Array(14).fill(false);
     for (let step = 0; step < 14; step++) {
-      expect(isSustainedStep(sevenEight, step, [2, 2, 2, 2, 2, 2, 2]), `step ${step}`).toBe(isSustainedStep(sevenEight, step, 14, 7));
+      expect(isSustainedStep(sevenEight, step, [2, 2, 2, 2, 2, 2, 2]), `step ${step}`).toBe(expectedSevenEight[step]);
     }
+    // Out-of-bounds step returns false safely
+    expect(isSustainedStep(gallop, -1, [4, 4, 4, 4])).toBe(false);
+    expect(isSustainedStep(gallop, 16, [4, 4, 4, 4])).toBe(false);
   });
 });

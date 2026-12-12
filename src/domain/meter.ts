@@ -43,15 +43,12 @@ export function getBeatForStep(step: number, measureLength: number, beatsPerMeas
   return Math.floor((step * beatsPerMeasure) / measureLength);
 }
 
-// True for an empty cell that belongs to the previous hit: the eighth in a gallop, say. The bar is given
-// by its beat cells (4, 3 or 6 per beat), or as a straight bar by its length and beats
-export function isSustainedStep(steps: number[], step: number, beatCells: number[]): boolean;
-export function isSustainedStep(steps: number[], step: number, measureLength: number, beatsPerMeasure: number): boolean;
-export function isSustainedStep(steps: number[], step: number, layout: number | number[], beatsPerMeasure = 1): boolean {
+// True for an empty cell that belongs to the previous hit: the eighth in a gallop, say.
+// The bar is given by its beat cells (4 straight, 3 triplet, or 6 sextuplet per beat).
+export function isSustainedStep(steps: readonly number[], step: number, beatCells: readonly number[]): boolean {
   if (steps[step] > 0) return false;
-  const beatOf = Array.isArray(layout)
-    ? layout.flatMap((cells, beat) => new Array<number>(cells).fill(beat))
-    : Array.from({ length: layout }, (_, i) => getBeatForStep(i, layout, beatsPerMeasure));
+  const beatOf = beatCells.flatMap((cells, beat) => new Array<number>(cells).fill(beat));
+  if (step < 0 || step >= beatOf.length) return false;
   const beatHits: number[] = [];
   for (let i = 0; i < beatOf.length; i++) {
     if (steps[i] > 0 && beatOf[i] === beatOf[step]) beatHits.push(i);

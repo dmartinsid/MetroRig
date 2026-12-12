@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MAX_BAR_CELLS, MAX_PATTERN_CELLS, barBeatCells, barCells, barOffset, cellSpan, isTupletSignature, locateCell, patternCells, setBeatCells, stepUnits,
+  MAX_BAR_CELLS, MAX_PATTERN_CELLS, barBeatCells, barCells, barOffset, cellSpan, isTupletSignature, locateCell, patternCells, reLayBeat, setBeatCells, stepUnits, straightBeatCells,
 } from '../src/domain/layout';
 
 const KICK = 1;
@@ -45,12 +45,31 @@ describe('Layout', () => {
     expect(cellSpan(mixed44, 0, 16)[1]).toBeCloseTo(1, 12);
   });
 
-  it('locates a cell by bar, beat and place in its beat', () => {
-    expect(locateCell(mixed44, 0)).toEqual({ bar: 0, beat: 0, index: 0, cells: 4, inBar: 0 });
-    expect(locateCell(mixed44, 6)).toEqual({ bar: 0, beat: 1, index: 2, cells: 3, inBar: 6 });
-    expect(locateCell(mixed44, 7)).toEqual({ bar: 0, beat: 2, index: 0, cells: 6, inBar: 7 });
-    expect(locateCell(mixed44, 16)).toEqual({ bar: 0, beat: 3, index: 3, cells: 4, inBar: 16 });
+  it('locates a cell by bar, beat, place in its beat, and fractional bar span', () => {
+    expect(locateCell(mixed44, 0)).toEqual({ bar: 0, beat: 0, index: 0, cells: 4, inBar: 0, span: [0, 1 / 16] });
+    const cell6 = locateCell(mixed44, 6)!;
+    expect({ bar: cell6.bar, beat: cell6.beat, index: cell6.index, cells: cell6.cells, inBar: cell6.inBar }).toEqual({
+      bar: 0, beat: 1, index: 2, cells: 3, inBar: 6,
+    });
+    expect(cell6.span[0]).toBeCloseTo(0.25 + 2 / 12, 12);
+    expect(cell6.span[1]).toBeCloseTo(0.5, 12);
+
+    const cell7 = locateCell(mixed44, 7)!;
+    expect({ bar: cell7.bar, beat: cell7.beat, index: cell7.index, cells: cell7.cells, inBar: cell7.inBar }).toEqual({
+      bar: 0, beat: 2, index: 0, cells: 6, inBar: 7,
+    });
+    expect(cell7.span[0]).toBeCloseTo(0.5, 12);
+    expect(cell7.span[1]).toBeCloseTo(0.5 + 1 / 24, 12);
+
+    expect(locateCell(mixed44, 16)).toEqual({ bar: 0, beat: 3, index: 3, cells: 4, inBar: 16, span: [15 / 16, 1] });
     expect(locateCell(mixed44, 17)).toBeNull();
+    expect(locateCell(mixed44, -1)).toBeNull();
+  });
+
+  it('straightBeatCells returns the straight baseline ignoring stored tuplets', () => {
+    expect(straightBeatCells(mixed44)).toEqual([4, 4, 4, 4]);
+    expect(straightBeatCells({ timeSignature: '6/8', measureLength: 12 })).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(straightBeatCells({ timeSignature: '5/16', measureLength: 5 })).toEqual([1, 1, 1, 1, 1]);
   });
 
   it('a 4-bar pattern lays out each bar on its own', () => {
@@ -58,9 +77,14 @@ describe('Layout', () => {
     expect([0, 1, 2, 3].map(bar => barCells(pattern, bar))).toEqual([16, 15, 16, 24]);
     expect([0, 1, 2, 3].map(bar => barOffset(pattern, bar))).toEqual([0, 16, 31, 47]);
     expect(patternCells(pattern)).toBe(71);
-    expect(locateCell(pattern, 16)).toEqual({ bar: 1, beat: 0, index: 0, cells: 3, inBar: 0 });
-    expect(locateCell(pattern, 31)).toEqual({ bar: 2, beat: 0, index: 0, cells: 4, inBar: 0 });
-    expect(locateCell(pattern, 70)).toEqual({ bar: 3, beat: 3, index: 5, cells: 6, inBar: 23 });
+    expect(locateCell(pattern, 16)).toEqual({ bar: 1, beat: 0, index: 0, cells: 3, inBar: 0, span: [0, 1 / 12] });
+    expect(locateCell(pattern, 31)).toEqual({ bar: 2, beat: 0, index: 0, cells: 4, inBar: 0, span: [0, 1 / 16] });
+    const last = locateCell(pattern, 70)!;
+    expect({ bar: last.bar, beat: last.beat, index: last.index, cells: last.cells, inBar: last.inBar }).toEqual({
+      bar: 3, beat: 3, index: 5, cells: 6, inBar: 23,
+    });
+    expect(last.span[0]).toBeCloseTo(1 - 1 / 24, 12);
+    expect(last.span[1]).toBeCloseTo(1, 12);
     const units = stepUnits(pattern);
     expect(units.length).toBe(71);
     expect([...units.slice(16, 19)]).toEqual([16, 16, 16]);
@@ -71,7 +95,7 @@ describe('Layout', () => {
     const pattern = { timeSignature: '3/4', measureLength: 12, bars: 4 };
     expect(patternCells(pattern)).toBe(48);
     expect(barOffset(pattern, 3)).toBe(36);
-    expect(locateCell(pattern, 13)).toEqual({ bar: 1, beat: 0, index: 1, cells: 4, inBar: 1 });
+    expect(locateCell(pattern, 13)).toEqual({ bar: 1, beat: 0, index: 1, cells: 4, inBar: 1, span: [1 / 12, 2 / 12] });
   });
 
   it('/8 and /16 bars stay straight, whatever beat cells they carry', () => {
@@ -188,6 +212,17 @@ describe('Layout', () => {
     setBeatCells(pattern, 0, 3, 4);
     expect(pattern.beatCells).toBeUndefined();
     expect(pattern.gridData[KICK]).toEqual(beatOne([1, 0, 0, 0]));
+  });
+
+  it('reLayBeat returns new beatCells and gridData without mutating the input', () => {
+    const kick = beatOne([1, 0, 1, 0]);
+    const original = patternOf('4/4', 16, { [KICK]: kick });
+    const snapshot = structuredClone(original);
+    const result = reLayBeat(original, 0, 0, 3);
+    expect(result.changed).toBe(true);
+    expect(result.beatCells).toEqual([[3, 4, 4, 4]]);
+    expect(result.gridData[KICK].slice(0, 3)).toEqual([1, 1, 0]);
+    expect(original).toEqual(snapshot);
   });
 
   it('a /8 bar keeps its cells', () => {
