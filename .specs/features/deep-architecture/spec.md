@@ -215,7 +215,7 @@ After the layered refactor (AD-028) and the additions of Tuplets (AD-029) and mo
 | DEEP-12 | P1: Collapse Shallow StateManager and Heal Session Seams | Execute | Complete |
 | DEEP-13 | P1: Collapse Shallow StateManager and Heal Session Seams | Execute | Complete |
 | DEEP-14 | P1: Deep Rust Sequencer Module | Specify | Pending |
-| DEEP-15 | P1: Deep Rust Sequencer Module | Specify | Pending |
+| DEEP-15 | P1: Deep Rust Sequencer Module | Execute | Complete |
 | DEEP-16 | P1: Deep Rust Sequencer Module | Specify | Pending |
 | DEEP-17 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Execute | Complete |
 | DEEP-18 | P1: Deep Session Screen Read Interface and Incremental Editor Updates | Execute | Complete |
