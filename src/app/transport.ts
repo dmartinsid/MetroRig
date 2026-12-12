@@ -1,3 +1,4 @@
+import type { TickDetail } from '../audio/MetronomeNode';
 import { TRACKS, takesOf } from '../domain/kit';
 import { audibleSteps, type TrackMix } from '../domain/mix';
 import { patternCells, stepUnits } from '../domain/layout';
@@ -18,7 +19,7 @@ export interface TransportHost {
 export class Transport {
   // Runs once; a failure clears it, so the next use retries
   private enginePromise: Promise<void> | null = null;
-  isAudioInit = false;
+  private isAudioInit = false;
   private activeClickLoadId = 0;
 
   constructor(
@@ -77,6 +78,40 @@ export class Transport {
     this.syncAudioSettings();
   }
 
+  start() {
+    if (!this.isAudioInit) return;
+    this.engine.start();
+  }
+
+  stop() {
+    if (!this.isAudioInit) return;
+    this.engine.stop();
+  }
+
+  setBpm(bpm: number) {
+    if (!this.isAudioInit) return;
+    this.engine.setBpm(bpm);
+  }
+
+  restartPattern() {
+    if (!this.isAudioInit) return;
+    this.engine.restartPattern();
+  }
+
+  sampleRate(): number {
+    return this.engine.sampleRate();
+  }
+
+  visualDelayMs(): number {
+    return this.engine.visualDelayMs();
+  }
+
+  onTick(listener: (detail: TickDetail) => void): void {
+    this.engine.addEventListener('tick', (e) => {
+      listener((e as CustomEvent<TickDetail>).detail);
+    });
+  }
+
   // Sends the start tempo, so it runs only on Play and preset load
   syncAudioSettings() {
     if (!this.isAudioInit) return;
@@ -115,9 +150,15 @@ export class Transport {
 
   // The one path to the engine: silenced tracks play an empty grid, the preset keeps its steps
   sendTrack(trackId: number) {
+    if (!this.isAudioInit) return;
     const preset = this.host.preset();
     const steps = preset.gridData[trackId] || new Array(patternCells(preset)).fill(0);
     this.engine.updateGrid(trackId, audibleSteps(this.host.mix, trackId, steps));
+  }
+
+  syncMix() {
+    if (!this.isAudioInit) return;
+    TRACKS.forEach(track => this.sendTrack(track.id));
   }
 
   async syncClickSound() {

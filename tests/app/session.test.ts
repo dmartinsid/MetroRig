@@ -1132,4 +1132,50 @@ describe('Session', () => {
     expect(fresh.session.preset.bars).toBe(4);
     expect(questions).toHaveLength(0);
   });
+
+  it('deep_11 Transport owns engine init retry and playback guards', async () => {
+    const { session, engine } = setup();
+
+    // Before init, every transport-backed command is safely guarded without touching the engine
+    session.setBpm(132);
+    session.editStep(1, 0);
+    session.toggleMute(2);
+    await session.setClickSound('woodblock');
+    session.useSong(SONGS[0]);
+    expect(engine.calls).toHaveLength(0);
+
+    // First Play fails during engine.init: Transport clears the failed promise so the next Play retries cleanly
+    let initAttempts = 0;
+    const origInit = engine.init.bind(engine);
+    engine.init = (wasmUrl, workletUrl) => {
+      initAttempts++;
+      if (initAttempts === 1) return Promise.reject(new Error('worklet unavailable'));
+      return origInit(wasmUrl, workletUrl);
+    };
+
+    session.togglePlay();
+    await flush();
+    expect(initAttempts).toBe(1);
+    expect(session.isPlaying).toBe(false);
+    expect(session.isStarting).toBe(false);
+    expect(engine.sent('start')).toHaveLength(0);
+
+    // Retry succeeds and starts playback
+    session.togglePlay();
+    await flush();
+    expect(initAttempts).toBe(2);
+    expect(session.isPlaying).toBe(true);
+    expect(engine.sent('start')).toHaveLength(1);
+
+    // Once initialized, transport commands flow through Transport to the engine
+    engine.calls.length = 0;
+    session.setBpm(140);
+    expect(engine.sent('setBpm')).toEqual([[140]]);
+    session.toggleMute(2);
+    expect(engine.sent('updateGrid')).toHaveLength(TRACKS.length);
+    session.togglePlay();
+    await flush();
+    expect(session.isPlaying).toBe(false);
+    expect(engine.sent('stop')).toHaveLength(1);
+  });
 });

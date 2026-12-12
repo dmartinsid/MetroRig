@@ -211,6 +211,7 @@ T18 → T19
 
 ### T6: Give Transport exclusive ownership of engine lifecycle and init guards
 
+**Status**: ✅ Complete
 **What**: Move all engine transport commands (`start`, `stop`, `setBpm`, `restartPattern`, `sampleRate`, `visualDelayMs`, tick subscription) and `isAudioInit` guards behind `src/app/transport.ts` so `Session` never checks `transport.isAudioInit` or invokes transport methods on `EnginePort` directly; update `tests/app/session.test.ts`.
 **Where**: `src/app/transport.ts`
 **Depends on**: T5
@@ -219,10 +220,10 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `src/app/session.ts` never references `isAudioInit` and delegates all transport/playback calls to `Transport`
-- [ ] `Transport.startEngine` still clears its failed promise so the next gesture retries cleanly
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
-- [ ] Test count: `tests/app/session.test.ts` verifies engine init retry and guarded transport calls
+- [x] `src/app/session.ts` never references `isAudioInit` and delegates all transport/playback calls to `Transport`
+- [x] `Transport.startEngine` still clears its failed promise so the next gesture retries cleanly
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run`
+- [x] Test count: `tests/app/session.test.ts` verifies engine init retry and guarded transport calls
 
 **Tests**: unit
 **Gate**: full
