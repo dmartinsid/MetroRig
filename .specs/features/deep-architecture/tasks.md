@@ -449,6 +449,7 @@ T18 → T19
 
 ### T16: Deepen Pad Slot and Voice modules, split pad/tests.rs, delete dsp/filter.rs
 
+**Status**: ✅ Complete
 **What**: Privatize all 22 `pub(super)` fields in `engine/src/instruments/pad/slot.rs` and `engine/src/instruments/pad/voice.rs`, move slot lifecycle and 7-saw/sample-crossing rendering into `Slot` and `Voice`, absorb `low_pass` into `engine/src/instruments/pad/mod.rs` and delete `engine/src/dsp/filter.rs`, and move inline Pad tests to `engine/src/instruments/pad/tests.rs`.
 **Where**: `engine/src/instruments/pad/mod.rs`
 **Depends on**: T15
@@ -457,12 +458,12 @@ T18 → T19
 
 **Done when**:
 
-- [ ] Zero `pub(super)` fields remain in `slot.rs` and `voice.rs`
-- [ ] `engine/src/instruments/pad/tests.rs` holds the Pad test suite and `pad/mod.rs` stays ≤400 production lines
-- [ ] `engine/src/dsp/filter.rs` is deleted and removed from `engine/src/dsp/mod.rs`
-- [ ] AD-017 zero-allocation tests (`pad_59_no_allocation`, `tim_23_no_allocation`) and all 6 golden audio fingerprints pass bit-identically
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run tests/layers.test.ts`
-- [ ] Test count: all Rust Pad, golden, and layer tests pass
+- [x] Zero `pub(super)` fields remain in `slot.rs` and `voice.rs`
+- [x] `engine/src/instruments/pad/tests.rs` holds the Pad test suite and `pad/mod.rs` stays ≤400 production lines
+- [x] `engine/src/dsp/filter.rs` is deleted and removed from `engine/src/dsp/mod.rs`
+- [x] AD-017 zero-allocation tests (`pad_59_no_allocation`, `tim_23_no_allocation`) and all 6 golden audio fingerprints pass bit-identically
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run tests/layers.test.ts`
+- [x] Test count: all Rust Pad, golden, and layer tests pass
 
 **Tests**: unit
 **Gate**: quick
@@ -628,5 +629,5 @@ Proof: run mobile | ✓ tests/mobile/phone.test.ts
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** Batch 1 (Phases 1-2: T1-T8) at 2709c3e -> returned (d231300); Batch 2 (Phases 3-4: T9-T15) at d231300
+**Dispatched:** Batch 1 (Phases 1-2: T1-T8) at 2709c3e -> returned (d231300); Batch 2 (Phases 3-4: T9-T15) at d231300 -> returned (1208a1b); Batch 3 (Phases 5-6: T16-T19) at 1208a1b
 **Walked:** none
