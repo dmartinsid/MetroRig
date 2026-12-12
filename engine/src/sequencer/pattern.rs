@@ -50,10 +50,10 @@ impl Pattern {
             bars: 1,
             units: [STRAIGHT_UNITS; STEPS_COUNT],
             bar_start: [false; STEPS_COUNT],
-            cells: 0,
+            cells: 16,
             pending: None,
         };
-        pattern.straighten();
+        pattern.bar_start[0] = true;
         pattern
     }
 
@@ -143,75 +143,6 @@ impl Pattern {
         Ok(())
     }
 
-    // The same length again changes nothing, so the layout and the place in it hold
-    pub fn set_measure_length(&mut self, length: usize) -> bool {
-        if length == 0 || length > MEASURE_LENGTH_MAX {
-            return false;
-        }
-        if length == self.measure_length {
-            return true;
-        }
-        self.measure_length = length;
-        self.straighten();
-        true
-    }
-
-    pub fn set_bars(&mut self, bars: usize) -> bool {
-        if bars == 0 || bars > BARS_MAX {
-            return false;
-        }
-        if bars == self.bars {
-            return true;
-        }
-        self.bars = bars;
-        self.straighten();
-        true
-    }
-
-    // Every cell a sixteenth, as many as the bars hold. A waiting layout no longer fits, so it goes
-    fn straighten(&mut self) {
-        self.take_pending();
-        self.cells = self.measure_length * self.bars;
-        self.units[..self.cells].fill(STRAIGHT_UNITS);
-        for (cell, start) in self.bar_start[..self.cells].iter_mut().enumerate() {
-            *start = cell % self.measure_length == 0;
-        }
-        self.keep_step_in_pattern();
-    }
-
-    // Each cell's length. Refused, keeping the last good layout: more than STEPS_COUNT cells, a length
-    // other than 8, 12 or 16, a bar past BAR_STEPS_MAX cells, or lengths that do not fill the bars exactly
-    pub fn set_step_units(&mut self, units: &[u8]) -> bool {
-        let Ok(bar_start) = validate_units(self.measure_length, self.bars, units) else {
-            return false;
-        };
-        // A layout that changes the beat now playing waits for its end; any other takes over now
-        let at = self.next_start();
-        let due = (at + BEAT_UNITS - 1) / BEAT_UNITS * BEAT_UNITS;
-        if due != at && due <= self.pass() && !self.same_cells(units, at, due) {
-            let steps = match &self.pending {
-                Some(existing) => existing.steps,
-                None => std::array::from_fn(|t| self.tracks[t].steps),
-            };
-            let mut pending_units = [STRAIGHT_UNITS; STEPS_COUNT];
-            pending_units[..units.len()].copy_from_slice(units);
-            self.pending = Some(PendingLayout {
-                due,
-                units: pending_units,
-                bar_start,
-                cells: units.len(),
-                steps,
-            });
-            return true;
-        }
-        self.pending = None;
-        self.units[..units.len()].copy_from_slice(units);
-        self.bar_start = bar_start;
-        self.cells = units.len();
-        self.move_to(at);
-        true
-    }
-
     // Whether `units` holds the same cells as the playing layout from `from` to `to`
     fn same_cells(&self, units: &[u8], from: usize, to: usize) -> bool {
         cells_between(&self.units[..self.cells], from, to).eq(cells_between(units, from, to))
@@ -267,10 +198,6 @@ impl Pattern {
         self.step_index = 0;
     }
 
-    pub fn step(&self, track: usize) -> u8 {
-        self.tracks[track].steps[self.step_index]
-    }
-
     pub fn velocities(&self) -> [u8; TRACKS] {
         std::array::from_fn(|track| self.tracks[track].steps[self.step_index])
     }
@@ -306,6 +233,11 @@ impl Pattern {
 
     pub fn length(&self) -> usize {
         self.cells
+    }
+
+    #[cfg(test)]
+    pub fn step(&self, track: usize) -> u8 {
+        self.tracks[track].steps[self.step_index]
     }
 }
 
@@ -386,13 +318,16 @@ mod tests {
         pattern.commit_pattern(measure_length, bars, units, refs)
     }
 
+    fn commit_units(pattern: &mut Pattern, measure_length: usize, bars: usize, units: &[u8]) -> Result<usize, PatternError> {
+        let grids = make_grids(units.len(), &[]);
+        commit(pattern, measure_length, bars, units, &grids)
+    }
+
     #[test]
     fn bar_starts_follow_the_running_sum_of_units() {
         let mut pattern = Pattern::new();
-        pattern.set_measure_length(16);
-        pattern.set_bars(2);
         let units: Vec<u8> = [bar_units(&[4, 3, 4, 4]), bar_units(&[6, 4, 4, 4])].concat();
-        assert!(pattern.set_step_units(&units));
+        assert!(commit_units(&mut pattern, 16, 2, &units).is_ok());
         assert_eq!(pattern.length(), 33);
         assert_eq!(bar_starts(&mut pattern), vec![0, 15]);
         assert_eq!(pattern.index(), 0); // 33 cells wrap to the first
@@ -405,15 +340,13 @@ mod tests {
     #[test]
     fn tup_17_bar_holds_48_cells_and_pattern_192() {
         let mut pattern = Pattern::new();
-        pattern.set_measure_length(32);
         let sextuplets = bar_units(&[6; 8]);
         assert_eq!(sextuplets.len(), 48);
-        assert!(pattern.set_step_units(&sextuplets));
+        assert!(commit_units(&mut pattern, 32, 1, &sextuplets).is_ok());
         assert_eq!(pattern.length(), 48);
 
-        pattern.set_bars(4);
         let four = sextuplets.repeat(4);
-        assert!(pattern.set_step_units(&four));
+        assert!(commit_units(&mut pattern, 32, 4, &four).is_ok());
         assert_eq!(pattern.length(), 192);
         assert_eq!(bar_starts(&mut pattern), vec![0, 48, 96, 144]);
         let grid = [1u8; STEPS_COUNT];
@@ -421,11 +354,10 @@ mod tests {
         assert_eq!(pattern.tracks[1].steps[191], 1);
 
         // A 49th cell in one bar is refused, and the layout stays
-        pattern.set_bars(1);
-        assert!(pattern.set_step_units(&sextuplets));
-        assert!(!pattern.set_step_units(&[8; 49]));
+        assert!(commit_units(&mut pattern, 32, 1, &sextuplets).is_ok());
+        assert!(commit_units(&mut pattern, 32, 1, &[8; 49]).is_err());
         assert_eq!(pattern.length(), 48);
-        assert!(!pattern.set_step_units(&[8; STEPS_COUNT + 1]));
+        assert!(commit_units(&mut pattern, 32, 1, &[8; STEPS_COUNT + 1]).is_err());
         assert!(pattern.update_grid(1, &[1u8; STEPS_COUNT + 1]).is_err());
     }
 
@@ -433,7 +365,7 @@ mod tests {
     fn refused_units_keep_the_last_good_layout() {
         let mut pattern = Pattern::new();
         let good = bar_units(&[4, 3, 4, 4]);
-        assert!(pattern.set_step_units(&good));
+        assert!(commit_units(&mut pattern, 16, 1, &good).is_ok());
 
         let mut wrong_unit = good.clone();
         wrong_unit[0] = 10;
@@ -441,33 +373,32 @@ mod tests {
         let long = bar_units(&[4, 3, 4, 4, 4]);
         let two_bars = [good.clone(), good.clone()].concat();
         for (units, what) in [(&wrong_unit, "a unit of 10"), (&short, "a short bar"), (&long, "a long bar"), (&two_bars, "2 bars in a 1-bar pattern"), (&vec![], "no cells")] {
-            assert!(!pattern.set_step_units(units), "{}", what);
+            assert!(commit_units(&mut pattern, 16, 1, units).is_err(), "{}", what);
             assert_eq!(pattern.length(), 15, "{}", what);
             assert_eq!(bar_starts(&mut pattern), vec![0], "{}", what);
         }
 
         // A cell that crosses the bar line is refused
-        pattern.set_bars(2);
+        assert!(commit_units(&mut pattern, 16, 2, &[12; 32]).is_ok());
         let crossing: Vec<u8> = [vec![12; 15], vec![16], vec![8], vec![12; 15]].concat();
         assert_eq!(crossing.iter().map(|&u| u as usize).sum::<usize>(), 2 * 16 * 12);
-        assert!(!pattern.set_step_units(&crossing));
+        assert!(commit_units(&mut pattern, 16, 2, &crossing).is_err());
         assert_eq!(pattern.length(), 32);
     }
 
     #[test]
-    fn length_and_bars_reset_the_units_to_straight() {
+    fn meter_and_bars_commit_installs_new_layout_atomically() {
         let mut pattern = Pattern::new();
-        assert!(pattern.set_step_units(&bar_units(&[3, 3, 3, 3])));
+        assert!(commit_units(&mut pattern, 16, 1, &bar_units(&[3, 3, 3, 3])).is_ok());
         pattern.step_index = 11;
-        assert!(pattern.set_measure_length(12));
+        assert!(commit_units(&mut pattern, 12, 1, &[12; 12]).is_ok());
         assert_eq!(pattern.length(), 12);
         assert_eq!(pattern.index(), 11);
         assert_eq!(pattern.units(), 12);
-        assert!(pattern.set_step_units(&bar_units(&[6, 6, 6])));
-        assert!(pattern.set_bars(2));
+        assert!(commit_units(&mut pattern, 12, 2, &[12; 24]).is_ok());
         assert_eq!(pattern.length(), 24);
         assert_eq!(bar_starts(&mut pattern), vec![0, 12]);
-        assert!(!pattern.set_measure_length(33)); // The straight bar stops at 32 sixteenths
+        assert!(commit_units(&mut pattern, 33, 1, &[12; 33]).is_err()); // The straight bar stops at 32 sixteenths
     }
 
     #[test]
@@ -475,14 +406,14 @@ mod tests {
         let mut pattern = Pattern::new();
         // Cell 15 is past the triplets' 12 cells: it plays out its beat, and bar 1 starts the triplets
         pattern.step_index = 15;
-        assert!(pattern.set_step_units(&bar_units(&[3, 3, 3, 3])));
+        assert!(commit_units(&mut pattern, 16, 1, &bar_units(&[3, 3, 3, 3])).is_ok());
         assert_eq!(pattern.index(), 15);
         pattern.advance();
         assert_eq!((pattern.index(), pattern.length()), (0, 12));
         // Cell 10 of the triplets starts at 160 twelfths, in beat 4. A re-lay of beat 1 takes over now,
         // on the cell that starts at 160 in the new layout
         pattern.step_index = 10;
-        assert!(pattern.set_step_units(&bar_units(&[6, 3, 3, 3])));
+        assert!(commit_units(&mut pattern, 16, 1, &bar_units(&[6, 3, 3, 3])).is_ok());
         assert_eq!(pattern.index(), 13);
         assert_eq!(pattern.wait_from(160), 0);
     }
@@ -490,13 +421,13 @@ mod tests {
     #[test]
     fn tup_40_a_re_lay_of_the_playing_beat_waits_with_its_grids() {
         let mut pattern = Pattern::new();
-        assert!(pattern.set_step_units(&bar_units(&[3, 3, 3, 3])));
-        assert!(pattern.update_grid(1, &[1; 12]).is_ok());
+        let triplet_grids = make_grids(12, &[(1, &[1; 12])]);
+        assert!(commit(&mut pattern, 16, 1, &bar_units(&[3, 3, 3, 3]), &triplet_grids).is_ok());
         pattern.step_index = 10; // Beat 4's second triplet cell
 
         // Beat 4 becomes sixteenths: the triplet and its grid play out, the new ones wait for bar 1
-        assert!(pattern.set_step_units(&bar_units(&[4, 4, 4, 4])));
-        assert!(pattern.update_grid(1, &[2; 16]).is_ok());
+        let straight_grids = make_grids(16, &[(1, &[2; 16])]);
+        assert!(commit(&mut pattern, 16, 1, &bar_units(&[4, 4, 4, 4]), &straight_grids).is_ok());
         assert_eq!((pattern.index(), pattern.units(), pattern.step(1), pattern.length()), (10, 16, 1, 12));
         pattern.advance();
         assert_eq!((pattern.index(), pattern.units(), pattern.step(1)), (11, 16, 1));
@@ -505,23 +436,23 @@ mod tests {
 
         // A change of length drops a waiting layout; a restart takes it now
         pattern.step_index = 2;
-        assert!(pattern.set_step_units(&bar_units(&[6, 4, 4, 4])));
+        assert!(commit_units(&mut pattern, 16, 1, &bar_units(&[6, 4, 4, 4])).is_ok());
         assert_eq!(pattern.length(), 16);
         pattern.restart();
         assert_eq!((pattern.index(), pattern.units(), pattern.length()), (0, 8, 18));
         pattern.step_index = 3;
-        assert!(pattern.set_step_units(&bar_units(&[4, 4, 4, 4])));
-        assert!(pattern.set_measure_length(12));
+        assert!(commit_units(&mut pattern, 16, 1, &bar_units(&[4, 4, 4, 4])).is_ok());
+        assert!(commit_units(&mut pattern, 12, 1, &[12; 12]).is_ok());
         assert_eq!((pattern.length(), pattern.units()), (12, 12));
     }
 
     #[test]
     fn the_same_length_and_bars_keep_the_layout_and_the_place() {
         let mut pattern = Pattern::new();
-        assert!(pattern.set_step_units(&bar_units(&[6, 6, 4, 4])));
+        let units = bar_units(&[6, 6, 4, 4]);
+        assert!(commit_units(&mut pattern, 16, 1, &units).is_ok());
         pattern.step_index = 10;
-        assert!(pattern.set_measure_length(16));
-        assert!(pattern.set_bars(1));
+        assert!(commit_units(&mut pattern, 16, 1, &units).is_ok());
         assert_eq!((pattern.index(), pattern.next_start(), pattern.length()), (10, 80, 20));
     }
 

@@ -101,22 +101,6 @@ impl Sequencer {
         self.pattern.restart();
     }
 
-    // Legacy split setters kept until T14 switches FFI to atomic engine_commit_pattern
-    pub fn set_measure_length(&mut self, length: usize) {
-        self.pattern.set_measure_length(length);
-    }
-
-    pub fn set_bars(&mut self, bars: usize) {
-        self.pattern.set_bars(bars);
-    }
-
-    pub fn set_step_units(&mut self, units: &[u8]) {
-        let at = self.pattern.next_start();
-        if self.pattern.set_step_units(units) {
-            self.clock.delay_units(self.pattern.wait_from(at));
-        }
-    }
-
     pub fn set_trainer(&mut self, settings: TrainerSettings) {
         self.trainer.set(settings, self.playing);
     }

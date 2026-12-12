@@ -255,15 +255,23 @@ describe('Layers', () => {
     expect(long).toEqual([]);
   });
 
-  it('the Engine holds the Trainer in one field', () => {
-    const fields = structFields(fs.readFileSync(path.join(CRATE, 'engine.rs'), 'utf8'), 'Engine');
-    expect(fields.length).toBeGreaterThan(0);
-    const trainer = fields.filter(entry => entry.type === 'Trainer');
+  it('the Sequencer holds the Trainer in one field and Engine holds no timing state', () => {
+    const seqFields = structFields(fs.readFileSync(path.join(CRATE, 'sequencer', 'mod.rs'), 'utf8'), 'Sequencer');
+    expect(seqFields.length).toBeGreaterThan(0);
+    const trainer = seqFields.filter(entry => entry.type === 'Trainer');
     expect(trainer.map(entry => entry.field)).toEqual(['trainer']);
-    const others = fields.filter(entry => entry.type !== 'Trainer'
+    const looseTrainer = seqFields.filter(entry => entry.type !== 'Trainer'
       && /trainer|accumulated|schedule|pending|target_bpm|start_bpm|increment|step_type|step_value|curve/i
         .test(`${entry.field}: ${entry.type}`));
-    expect(others).toEqual([]);
+    expect(looseTrainer).toEqual([]);
+
+    const engineFields = structFields(fs.readFileSync(path.join(CRATE, 'engine.rs'), 'utf8'), 'Engine');
+    expect(engineFields.map(entry => `${entry.field}: ${entry.type}`)).toEqual([
+      'sequencer: Sequencer',
+      'click: Click',
+      'drums: Drums',
+      'pad: Pad',
+    ]);
   });
 
   it('the Trainer holds no tempo and no Engine', () => {

@@ -400,6 +400,7 @@ T18 → T19
 
 ### T14: Switch Rust FFI to atomic engine_commit_pattern and bit-packed engine_get_tick
 
+**Status**: ✅ Complete
 **What**: Replace `engine_set_measure_length`, `engine_set_bars`, and `engine_set_step_units` in `engine/src/ffi.rs` with `engine_commit_pattern`, pack `((active_mask as i32) << 8) | (index & 0xFF)` in `engine_get_tick`, remove the obsolete granular setters from `Engine` and `Sequencer`, update `engine/src/golden_tests.rs` (keeping all 6 expected FNV-1a hashes unchanged) and `engine/src/ffi_tests.rs`, and update `tests/layers.test.ts` so the Trainer field check inspects `Sequencer` and verifies `Engine` holds zero timing/trainer fields.
 **Where**: `engine/src/ffi.rs`
 **Depends on**: T13
@@ -408,12 +409,12 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `engine/src/ffi.rs` exports `engine_commit_pattern` and bit-packed `engine_get_tick`, and removes `engine_set_measure_length`, `engine_set_bars`, and `engine_set_step_units`
-- [ ] All 6 golden audio fingerprints in `engine/src/golden_tests.rs` remain unchanged and pass through `engine_commit_pattern`
-- [ ] `engine/src/ffi_tests.rs` proves mid-beat pending Tuplet ticks return the active-track bitmask of the step that actually sounded
-- [ ] `tests/layers.test.ts` checks `Sequencer` holds `trainer: Trainer` and `Engine` holds zero timing/trainer fields
-- [ ] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run tests/layers.test.ts`
-- [ ] Test count: all Rust tests and `tests/layers.test.ts` pass
+- [x] `engine/src/ffi.rs` exports `engine_commit_pattern` and bit-packed `engine_get_tick`, and removes `engine_set_measure_length`, `engine_set_bars`, and `engine_set_step_units`
+- [x] All 6 golden audio fingerprints in `engine/src/golden_tests.rs` remain unchanged and pass through `engine_commit_pattern`
+- [x] `engine/src/ffi_tests.rs` proves mid-beat pending Tuplet ticks return the active-track bitmask of the step that actually sounded
+- [x] `tests/layers.test.ts` checks `Sequencer` holds `trainer: Trainer` and `Engine` holds zero timing/trainer fields
+- [x] Gate check passes: `cargo test --manifest-path engine/Cargo.toml && npx vitest run tests/layers.test.ts`
+- [x] Test count: all Rust tests and `tests/layers.test.ts` pass
 
 **Tests**: unit
 **Gate**: quick
