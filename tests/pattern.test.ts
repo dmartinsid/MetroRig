@@ -246,6 +246,18 @@ describe('Pattern', () => {
     expect(appliedOn68.pattern.beatCells).toBeUndefined();
     expect(appliedOn68.pattern.gridData[SNARE]).toHaveLength(12);
 
+    // Empty groove beatCells ([]) is treated as straight rather than dividing by zero or wiping hits
+    const appliedEmptyBeatCells = applyGroove(deepFreeze(tuplet.pattern), 0, {
+      measureLength: 16,
+      beatCells: [],
+      gridData: { [KICK]: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] },
+    });
+    expect(appliedEmptyBeatCells.changed).toBe(true);
+    if (!appliedEmptyBeatCells.changed) return;
+    expect(appliedEmptyBeatCells.layoutChanged).toBe(true);
+    expect(appliedEmptyBeatCells.pattern.beatCells).toBeUndefined();
+    expect(appliedEmptyBeatCells.pattern.gridData[KICK]).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+
     // 5. readBar and locateCell provide consistent read-only geometry with span
     const view = readBar(tuplet.pattern, 0);
     expect(view.hasTuplet).toBe(true);

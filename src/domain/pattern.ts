@@ -309,7 +309,9 @@ export function applyGroove(input: PatternInput, bar: number, groove: GroovePatt
   const beats = barBeatCells(base, bar);
   const tuplets = isTupletSignature(base.timeSignature);
   const grooveLength = groove.measureLength || 16;
-  const grooveBeatCells = groove.beatCells;
+  const grooveBeatCells = groove.beatCells && groove.beatCells.length > 0 && groove.beatCells.every(c => [3, 4, 6].includes(c))
+    ? groove.beatCells
+    : undefined;
 
   let sourceTracks: Readonly<Record<number, readonly number[]>> = groove.gridData;
   if (grooveBeatCells && !tuplets) {

@@ -156,6 +156,7 @@ export class Session {
     if (!this._isPlaying) return this._preset.bpm;
     if (this.bpmOverride !== null) return this.bpmOverride;
     if (this.lastTick) return Number(this.lastTick.currentBpm);
+    if (this.rampedBpm !== null) return this.rampedBpm;
     return startBpmFor(this._preset);
   }
 

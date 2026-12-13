@@ -1235,6 +1235,13 @@ describe('Session', () => {
     await flush();
     expect(session.displayBpm).toBe(90);
 
+    // Disabling Trainer before the first tick keeps the live start tempo (90) rather than jumping to preset.bpm (120)
+    session.setTrainer({ ...trainer, enabled: false });
+    expect(session.displayBpm).toBe(90);
+    session.stepBpm(1);
+    expect(session.displayBpm).toBe(91);
+    session.setTrainer(trainer);
+
     // Tick arrives: displayBpm switches to live tick BPM
     tick(112.5);
     expect(session.displayBpm).toBe(112.5);
