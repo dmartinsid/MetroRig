@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isSustainedStep } from '../src/domain/meter';
+import * as patternMod from '../src/domain/pattern';
 
 // A 4/4 bar with a triplet on beat 2: cells 0-3 beat 1, 4-6 beat 2, 7-10 beat 3, 11-14 beat 4
 const TRIPLET_ON_TWO = [4, 3, 4, 4];
@@ -49,5 +50,10 @@ describe('Meter', () => {
     // Out-of-bounds step returns false safely
     expect(isSustainedStep(gallop, -1, [4, 4, 4, 4])).toBe(false);
     expect(isSustainedStep(gallop, 16, [4, 4, 4, 4])).toBe(false);
+
+    // Dead pre-AD-029 Pattern exports are removed
+    for (const removed of ['barOfStep', 'stepInBar', 'barSteps', 'writeBar', 'applyFigure', 'fitBar', 'patternLength']) {
+      expect((patternMod as Record<string, unknown>)[removed], `${removed} should be removed from pattern.ts`).toBeUndefined();
+    }
   });
 });

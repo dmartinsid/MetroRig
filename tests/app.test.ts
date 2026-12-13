@@ -4596,6 +4596,17 @@ describe('Deep Architecture', () => {
     expect(document.querySelectorAll('.track-label')).toHaveLength(13);
     expect(document.querySelectorAll('.step-cell')).toHaveLength(13 * 15);
     expect(document.querySelector('.tuplet-label')?.textContent).toBe('3');
+
+    // Clicking a rendered step cell delegates to session.editStep without mutating frozenGrid
+    const targetCell = document.querySelectorAll<HTMLElement>('.step-cell[data-track="2"]')[4];
+    targetCell.click();
+    expect(fakeSession.editStep).toHaveBeenCalledWith(2, 4);
+    expect(Object.keys(frozenGrid)).toEqual(['0', '1']);
+
+    // Source check: Editor never fabricates synthetic `{ beatCells: undefined }` objects or mutates gridData
+    const editorSource = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/editor.ts'), 'utf8');
+    expect(editorSource).not.toMatch(/beatCells:\s*undefined/);
+    expect(editorSource).not.toMatch(/gridData\[[^\]]+\]\s*(\?\?=|=)/);
   });
 
   it('bootApp composes injected dependencies and mounts all five screens', async () => {
@@ -4748,5 +4759,36 @@ describe('Deep Architecture', () => {
     expect(byId('pattern-pos-value').textContent).toBe('BAR 01 · STEP 01');
     const cellsAfterStop = [...document.querySelectorAll('#grid-container .step-cell')];
     cellsBefore.forEach((node, i) => expect(cellsAfterStop[i]).toBe(node));
+  });
+
+  it('deep_17 Header, Stadium, and Editor consume Session displayBpm and catalog without prefixes', async () => {
+    await openPage();
+
+    // Header and Stadium stay synchronized with Session.displayBpm across preset load, Play, tick, and Stop
+    const presetSelector = byId<HTMLSelectElement>('preset-selector');
+    presetSelector.value = 'factory:trainer_calvagada_148_190';
+    presetSelector.dispatchEvent(new Event('change'));
+    expect(byId('bpm-number').innerText).toBe('148');
+    expect(byId('stadium-bpm').innerText).toBe('148.0');
+
+    await clickPlay();
+    expect(byId('bpm-number').innerText).toBe('148');
+    expect(byId('stadium-bpm').innerText).toBe('148.0');
+
+    tick({ beatIndex: 0, currentBpm: 162.5, activeTrackIds: [0] });
+    expect(byId('bpm-number').innerText).toBe('162.5');
+    expect(byId('stadium-bpm').innerText).toBe('162.5');
+
+    await clickPlay(); // Stop clears cached tick and restores preset BPM in both screens
+    expect(byId('bpm-number').innerText).toBe('148');
+    expect(byId('stadium-bpm').innerText).toBe('148.0');
+
+    // Source check: UI screens never import startBpmFor or SONGS or build factory:/song:/user: prefixes
+    for (const uiFile of ['src/ui/header.ts', 'src/ui/stadium.ts', 'src/ui/editor.ts']) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), uiFile), 'utf8');
+      expect(source, `${uiFile} should not import startBpmFor`).not.toContain('startBpmFor');
+      expect(source, `${uiFile} should not import SONGS`).not.toContain('SONGS');
+      expect(source, `${uiFile} should not construct factory:/song:/user: prefixes`).not.toMatch(/['"`](factory|song|user):/);
+    }
   });
 });

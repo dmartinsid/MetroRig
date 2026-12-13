@@ -627,10 +627,28 @@ Proof: run js | ✓ tests/docs.test.ts > Docs > STATE records AD-033 for deep ar
 **C27** - Mobile and portrait desktop layouts keep passing after Editor/Stadium/Header refactors (DEEP-17..19)
 Proof: run mobile | ✓ tests/mobile/phone.test.ts
 
+**C28** - `Header`, `Stadium`, and `Editor` render `session.displayBpm` and `session.catalog` without `factory:`/`song:`/`user:` prefixes or `startBpmFor` imports (DEEP-17, AC 1, AC 2 & AC 3)
+Proof: run js | ✓ tests/app.test.ts > Deep Architecture > deep_17 Header, Stadium, and Editor consume Session displayBpm and catalog without prefixes
+
+**C29** - `Pad` `Slot` and `Voice` declare zero `pub` fields and Pad tests live in `engine/src/instruments/pad/tests.rs` (DEEP-20, AC 1 & AC 2)
+Proof: run js | ✓ tests/layers.test.ts > Layers > deep_20 Pad Slot and Voice keep all fields private and tests live in pad/tests.rs
+
+**C30** - `engine/src/dsp/filter.rs` is deleted and removed from `engine/src/dsp/mod.rs` (DEEP-21, AC 3)
+Proof: run js | ✓ tests/layers.test.ts > Layers > deep_21 dsp/filter.rs is deleted and removed from dsp/mod.rs
+
+**C31** - `Engine` drops `HI_HAT_TRACK`, `OPEN_HAT_TRACK`, and `drums.choke` and `Click` defines an explicit `ClickMode` enum with private fields (DEEP-22, AC 1 & AC 2)
+Proof: run js | ✓ tests/layers.test.ts > Layers > deep_22 Engine drops hi-hat choke symbols and Click uses explicit enum
+
+**C32** - `Click` enum switches cleanly between synth and sample modes (DEEP-22, AC 2)
+Proof: run rust | test instruments::click::tests::click_enum_switches_between_synth_and_sample_cleanly ... ok
+
+**C33** - `engine/src/lib.rs` removes `#![allow(dead_code)]` and `Engine`, `Sequencer`, `Drums`, and `Click` keep production fields private (DEEP-23, AC 3)
+Proof: run js | ✓ tests/layers.test.ts > Layers > deep_23 lib.rs removes allow(dead_code) and core structs keep fields private
+
 ---
 
 ## Handoff
 
 **Settled mid-build:** none
-**Dispatched:** Batch 1 (Phases 1-2: T1-T8) at 2709c3e -> returned (d231300); Batch 2 (Phases 3-4: T9-T15) at d231300 -> returned (1208a1b); Batch 3 (Phases 5-6: T16-T19) at 1208a1b
+**Dispatched:** Batch 1 (Phases 1-2: T1-T8) at 2709c3e -> returned (d231300); Batch 2 (Phases 3-4: T9-T15) at d231300 -> returned (1208a1b); Batch 3 (Phases 5-6: T16-T19) at 1208a1b -> returned (5858449); Verifier at 5858449 -> returned
 **Walked:** none
