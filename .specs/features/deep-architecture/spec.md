@@ -8,12 +8,12 @@ After the layered refactor (AD-028) and the additions of Tuplets (AD-029) and mo
 
 ## Goals
 
-- [ ] Deepen the `domain` Pattern and Beat-cell module so `Session` and `Editor` perform zero raw cell-grid math or direct `gridData` mutation
-- [ ] Replace the 16-message pattern handshake across `EnginePort`, AudioWorklet, and Rust FFI with one atomic pattern commit and an engine-owned 13-bit active-track tick bitmask
-- [ ] Delete `StateManager` and dead `PracticeLog` TS code, isolate engine lifecycle inside `Transport`, and unify Improv behind `session.improv`
-- [ ] Encapsulate `Clock`, `Pattern`, and `Trainer` inside a deep Rust `Sequencer` module and deepen `Pad`, `Drums`, and `Click` with zero warnings and bit-identical golden audio output
-- [ ] Expose authoritative derived display state (`displayBpm`, catalog entries) on `Session` and update `Editor` mix/playback controls without rebuilding the grid DOM
-- [ ] Record `AD-033` in `.specs/STATE.md` and keep `GLOSSARY.md`, `CONTRIBUTING.md`, `tests/layers.test.ts`, and `tests/docs.test.ts` green
+- [x] Deepen the `domain` Pattern and Beat-cell module so `Session` and `Editor` perform zero raw cell-grid math or direct `gridData` mutation
+- [x] Replace the 16-message pattern handshake across `EnginePort`, AudioWorklet, and Rust FFI with one atomic pattern commit and an engine-owned 13-bit active-track tick bitmask
+- [x] Delete `StateManager` and dead `PracticeLog` TS code, isolate engine lifecycle inside `Transport`, and unify Improv behind `session.improv`
+- [x] Encapsulate `Clock`, `Pattern`, and `Trainer` inside a deep Rust `Sequencer` module and deepen `Pad`, `Drums`, and `Click` with zero warnings and bit-identical golden audio output
+- [x] Expose authoritative derived display state (`displayBpm`, catalog entries) on `Session` and update `Editor` mix/playback controls without rebuilding the grid DOM
+- [x] Record `AD-033` in `.specs/STATE.md` and keep `GLOSSARY.md`, `CONTRIBUTING.md`, `tests/layers.test.ts`, and `tests/docs.test.ts` green
 
 ## Out of Scope
 
@@ -241,8 +241,8 @@ After the layered refactor (AD-028) and the additions of Tuplets (AD-029) and mo
 
 ## Success Criteria
 
-- [ ] `npm run test:rust` passes with zero compiler warnings and all 6 golden audio fingerprints unchanged
-- [ ] `npm run test:js` passes (including `tests/layers.test.ts`, `tests/docs.test.ts`, `tests/wasm.test.ts`, and migrated unit/integration tests)
-- [ ] `npm run test:mobile` passes across desktop and phone viewports
-- [ ] `npm run build` succeeds cleanly (WASM release build + Vite production bundle)
-- [ ] All 24 requirements (`DEEP-01` through `DEEP-24`) pass independent Verifier checks with zero open findings
+- [x] `npm run test:rust` passes with zero compiler warnings and all 6 golden audio fingerprints unchanged
+- [x] `npm run test:js` passes (including `tests/layers.test.ts`, `tests/docs.test.ts`, `tests/wasm.test.ts`, and migrated unit/integration tests)
+- [x] `npm run test:mobile` passes across desktop and phone viewports
+- [x] `npm run build` succeeds cleanly (WASM release build + Vite production bundle)
+- [x] All 24 requirements (`DEEP-01` through `DEEP-24`) pass independent Verifier checks with zero open findings
