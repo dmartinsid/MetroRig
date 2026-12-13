@@ -4,7 +4,7 @@ Welcome! This guide explains how to set up the development environment, compile 
 
 ## Code Architecture Overview
 
-MetroRig has two layer stacks: the Rust engine in `engine/`, compiled to WebAssembly, and the TypeScript app in `src/`. They meet at one seam: the AudioWorklet in `src/audio/metronome-processor.ts` calls the `extern "C"` functions of `engine/src/ffi.rs`. `GLOSSARY.md` defines each layer and the words below.
+MetroRig has two layer stacks: the Rust engine in `engine/`, compiled to WebAssembly, and the TypeScript app in `src/`. They meet at one seam: the AudioWorklet in `src/audio/metronome-processor.ts` calls the `extern "C"` functions of `engine/src/ffi.rs` (committing layouts atomically via `engine_commit_pattern` and reading bit-packed ticks from `engine_get_tick`). `GLOSSARY.md` defines each layer and the words below.
 
 ```mermaid
 flowchart TB
@@ -36,7 +36,7 @@ Each layer depends only on the layers below it. Code inside one layer may use an
 
 | Stack | Layer | Path | May use |
 | ----- | ----- | ---- | ------- |
-| App | composition root | `src/main.ts` | every layer; the only file that imports `ui` |
+| App | composition root | `src/main.ts` | every layer (`bootApp`); the only file that imports `ui` |
 | App | ui | `src/ui/` | `app`, `domain` |
 | App | app | `src/app/` | `domain`, `data`, `storage`, `audio` |
 | App | data | `src/data/` | `domain` |
@@ -53,11 +53,11 @@ Each layer depends only on the layers below it. Code inside one layer may use an
 
 ### Where code goes
 
-- **A rule a user sees** (what a click does to the pattern, which preset loads, what a chord plays) goes in `src/domain/` when it needs no I/O, or in the Session (`src/app/session.ts`) when it talks to the engine or the storage. `tests/app/session.test.ts` drives the Session with a fake engine and in-memory storage, without a DOM.
+- **A rule a user sees** (what a click does to the pattern, which preset loads, what a chord plays) goes in `src/domain/` (`src/domain/pattern.ts` for pure pattern edits and meter changes) when it needs no I/O, or in `src/app/` (the Session in `src/app/session.ts`, engine lifecycle in `src/app/transport.ts`, Improv in `src/app/improv.ts`) when it talks to the engine or the `Database` storage. `tests/app/session.test.ts` drives the Session with a fake engine and in-memory storage, without a DOM.
 - **A screen** goes in `src/ui/`: `header.ts`, `editor.ts`, `stadium.ts`, `grooves.ts` and `improv.ts` each export `mount(session)`, render Session state and turn gestures into Session commands. Shared DOM helpers live in `src/ui/dom.ts`, display formats in `src/ui/format.ts`.
 - **A song** goes in `src/domain/songs.ts` as 4 measures of its drum tab. `scripts/gp_extract.py` reads the drum measures of a Guitar Pro file (`.gp` or `.gpx`) into Songsterr's JSON shape (`python3 -I scripts/gp_extract.py <file> <first measure>`), and `scripts/tab_to_grid.js` turns them into MetroRig's grid, tuplet beats included. The Guitar Pro file itself never goes in the repository; only the extracted measures go in `tests/fixtures/song_tabs.json`.
 - **Factory content** goes in `src/data/factory.ts`; **stored data** in `src/storage/`; **the worklet and its node** in `src/audio/`.
-- **A sound primitive** goes in `engine/src/dsp/`; **a voice** in `engine/src/instruments/`; **timing, the pattern and the Speed Trainer** in `engine/src/sequencer/`; **mixing** in `engine/src/engine.rs`; **a new export** in `engine/src/ffi.rs`.
+- **A sound primitive** goes in `engine/src/dsp/`; **a voice** in `engine/src/instruments/`; **timing, the pattern and the Speed Trainer** inside `Sequencer` in `engine/src/sequencer/`; **instrument composition and mixing** in `engine/src/engine.rs`; **a new export** in `engine/src/ffi.rs`.
 
 ## Developer Prerequisites
 
@@ -106,5 +106,5 @@ npm run test:js
 
 - Keep each layer to the dependency rule above; `tests/layers.test.ts` must pass.
 - Preserve type safety inside `src/audio/MetronomeNode.ts`.
-- Maintain pristine compilation: all Rust edits must compile without warnings (`cargo check` or `cargo build` must produce 0 warnings).
+- Maintain pristine compilation: all Rust edits must compile without warnings (`RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets` must exit 0).
 - Run all JS and Rust tests before submitting pull requests.
