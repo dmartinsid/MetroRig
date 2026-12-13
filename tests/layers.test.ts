@@ -470,4 +470,49 @@ describe('Layers', () => {
       expect(source, `main.ts should wire ${mountCall}`).toContain(mountCall);
     }
   });
+
+  it('deep_20 Pad Slot and Voice keep all fields private and tests live in pad/tests.rs', () => {
+    const hasPubField = (file: string, structName: string) => {
+      const source = withoutTestCode(withoutComments(fs.readFileSync(path.join(CRATE, file), 'utf8')));
+      const body = source.match(new RegExp(`struct\\s+${structName}\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? '';
+      expect(body.trim().length, `${file} ${structName} should exist`).toBeGreaterThan(0);
+      return body.split('\n').map(l => l.trim()).filter(l => /^pub\b/.test(l));
+    };
+    expect(hasPubField('instruments/pad/slot.rs', 'Slot')).toEqual([]);
+    expect(hasPubField('instruments/pad/voice.rs', 'Voice')).toEqual([]);
+    expect(fs.existsSync(path.join(CRATE, 'instruments/pad/tests.rs'))).toBe(true);
+    const padMod = fs.readFileSync(path.join(CRATE, 'instruments/pad/mod.rs'), 'utf8');
+    expect(padMod).toMatch(/#\[cfg\(test\)\]\s*mod tests;/);
+  });
+
+  it('deep_21 dsp/filter.rs is deleted and removed from dsp/mod.rs', () => {
+    expect(fs.existsSync(path.join(CRATE, 'dsp/filter.rs'))).toBe(false);
+    const dspMod = withoutComments(fs.readFileSync(path.join(CRATE, 'dsp/mod.rs'), 'utf8'));
+    expect(dspMod).not.toMatch(/\bmod\s+filter\b/);
+  });
+
+  it('deep_22 Engine drops hi-hat choke symbols and Click uses explicit enum', () => {
+    const engineProd = withoutTestCode(withoutComments(fs.readFileSync(path.join(CRATE, 'engine.rs'), 'utf8')));
+    expect(engineProd).not.toMatch(/\bHI_HAT_TRACK\b|\bOPEN_HAT_TRACK\b|\bdrums\.choke\b/);
+    const clickProd = withoutTestCode(withoutComments(fs.readFileSync(path.join(CRATE, 'instruments/click.rs'), 'utf8')));
+    expect(clickProd).toMatch(/\benum\s+ClickMode\b/);
+    const clickBody = clickProd.match(/struct\s+Click\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    expect(clickBody.split('\n').map(l => l.trim()).filter(l => /^pub\b/.test(l))).toEqual([]);
+  });
+
+  it('deep_23 lib.rs removes allow(dead_code) and core structs keep fields private', () => {
+    const libSource = withoutComments(fs.readFileSync(path.join(CRATE, 'lib.rs'), 'utf8'));
+    expect(libSource).not.toMatch(/allow\s*\(\s*dead_code\s*\)/);
+    for (const [file, name] of [
+      ['engine.rs', 'Engine'],
+      ['sequencer/mod.rs', 'Sequencer'],
+      ['instruments/drums.rs', 'Drums'],
+      ['instruments/click.rs', 'Click'],
+    ] as const) {
+      const src = withoutTestCode(withoutComments(fs.readFileSync(path.join(CRATE, file), 'utf8')));
+      const body = src.match(new RegExp(`struct\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? '';
+      expect(body.trim().length, `${file} ${name}`).toBeGreaterThan(0);
+      expect(body.split('\n').map(l => l.trim()).filter(l => /^pub\b/.test(l)), `${file} ${name} fields`).toEqual([]);
+    }
+  });
 });

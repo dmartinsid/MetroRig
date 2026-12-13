@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import * as fs from 'fs';
+import * as path from 'path';
 import { Session } from '../../src/app/session';
 import type { EnginePort, PatternSnapshot, TickDetail } from '../../src/app/ports';
 import type { Database } from '../../src/storage/database';
@@ -1136,6 +1138,27 @@ describe('Session', () => {
     expect(fresh.questions).toHaveLength(1);
     expect(fresh.session.preset.bars).toBe(4);
     expect(questions).toHaveLength(0);
+
+    // saveGroove and applyGroove delegate to extractGroove/applyGroove without synthetic layout objects
+    await session.saveGroove('Triplet Pocket');
+    const savedGrooves = await session.catalog.userGrooves();
+    expect(savedGrooves).toHaveLength(1);
+    expect(savedGrooves[0].groove.beatCells).toEqual([4, 3, 4, 4]);
+    expect(savedGrooves[0].groove.gridData[0]).toBeUndefined();
+
+    engine.calls.length = 0;
+    session.applyGroove(session.catalog.factoryGrooves[0].value);
+    expect(session.preset.beatCells).toBeUndefined();
+    expect(engine.sent('commitPattern')).toHaveLength(1);
+    session.applyGroove(savedGrooves[0].value);
+    await flush();
+    expect(session.preset.beatCells).toEqual([[4, 3, 4, 4]]);
+
+    // Source check: Session contains no JSON.stringify on beatCells, setBeatCells, or synthetic layout objects
+    const sessionSource = fs.readFileSync(path.resolve(__dirname, '../../src/app/session.ts'), 'utf8');
+    expect(sessionSource).not.toMatch(/JSON\.stringify\([^)]*beatCells/);
+    expect(sessionSource).not.toMatch(/\bsetBeatCells\b/);
+    expect(sessionSource).not.toMatch(/timeSignature:\s*`[^`]*\/4`/);
   });
 
   it('deep_11 Transport owns engine init retry and playback guards', async () => {
@@ -1172,16 +1195,23 @@ describe('Session', () => {
     expect(session.isPlaying).toBe(true);
     expect(engine.sent('start')).toHaveLength(1);
 
-    // Once initialized, transport commands flow through Transport to the engine
+    // Once initialized, transport commands flow through Transport to the engine (including restartPattern on 4-bar song load)
     engine.calls.length = 0;
     session.setBpm(140);
     expect(engine.sent('setBpm')).toEqual([[140]]);
     session.toggleMute(2);
     expect(engine.sent('updateGrid')).toHaveLength(TRACKS.length);
+    session.loadPreset(session.catalog.songs[1].value);
+    expect(engine.sent('restartPattern')).toHaveLength(1);
     session.togglePlay();
     await flush();
     expect(session.isPlaying).toBe(false);
     expect(engine.sent('stop')).toHaveLength(1);
+
+    // Source check: Session never checks isAudioInit or calls EnginePort transport methods directly
+    const sessionSource = fs.readFileSync(path.resolve(__dirname, '../../src/app/session.ts'), 'utf8');
+    expect(sessionSource).not.toContain('isAudioInit');
+    expect(sessionSource).not.toMatch(/\bengine\.(start|stop|setBpm|restartPattern)\s*\(/);
   });
 
   it('deep_12 session.improv owns reads, commands, and pad gain scaling', async () => {
