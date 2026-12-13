@@ -12,7 +12,7 @@ The words the code and the specs use for MetroRig's parts. `CONTRIBUTING.md` say
 ## Patterns
 
 - **Cell**: One place a hit can fall in a bar. A straight cell lasts a sixteenth; a triplet cell lasts a third of a beat and a sextuplet cell a sixth. The engine plays each cell for its length in twelfths of a sixteenth: 12, 16 or 8 (AD-029). A pattern holds up to 48 cells in a bar and 192 in all.
-- **Beat cells**: The optional `beatCells` of a preset, a song or a groove: each bar's cell count per beat, 4 straight, 3 triplet or 6 sextuplet. With no `beatCells` every beat is straight. `src/domain/layout.ts` holds every rule that places a cell in its bar, beat and time.
+- **Beat cells**: The optional `beatCells` of a preset, a song or a groove: each bar's cell count per beat, 4 straight, 3 triplet or 6 sextuplet. With no `beatCells` every beat is straight. `src/domain/pattern.ts` holds every pure pattern mutation and bar query over the `src/domain/layout.ts` geometry kernel.
 - **Tuplet**: A beat of a /4 bar split into 3 cells (a triplet) or 6 (a sextuplet) in place of 4 sixteenths. It is written with the `Triplet` and `Sextuplet` figures, and changing a beat's kind moves each hit to the nearest cell.
 
 ## Layers of the app (`src/`)
@@ -21,13 +21,13 @@ The words the code and the specs use for MetroRig's parts. `CONTRIBUTING.md` say
 - **data**: The factory content: presets, grooves and Speed Trainer routines. It imports only `domain`.
 - **storage**: What survives a reload: the IndexedDB database and the `localStorage` preferences. It imports only `domain`.
 - **audio**: The adapter to the AudioWorklet and the WASM engine, and the scheduler that draws ticks once they are heard. It imports only `domain`.
-- **app**: The Session and its parts: transport, library, Improv and the state manager. It imports `domain`, `data`, `storage` and `audio`.
+- **app**: The Session and its parts: transport, library and Improv. It imports `domain`, `data`, `storage` and `audio`.
 - **ui**: The DOM: the header and the four screens, which render Session state and turn gestures into Session commands. It imports only `app` and `domain`.
 
 ## Layers of the engine (`engine/src/`)
 
-- **dsp**: Sound primitives with no notion of tracks or notes: samples, chorus, reverb and filters. It uses no other module of the crate.
-- **sequencer**: When steps fall, what each step holds and how the Trainer moves the tempo: the clock, the pattern and the Trainer. It uses no other module of the crate.
+- **dsp**: Sound primitives with no notion of tracks or notes: samples, chorus and reverb. It uses no other module of the crate.
+- **sequencer**: The `Sequencer`, owning the clock, the pattern and the Trainer to drive when steps fall, what each step holds and how the Trainer moves the tempo. It uses no other module of the crate.
 - **instruments**: The click, the drums and the Pad. They use only `dsp`.
 - **engine**: The `Engine`, which composes the sequencer and the instruments and mixes each block. It uses `sequencer`, `instruments` and `dsp`.
 - **ffi**: The WASM seam: the `extern "C"` functions and the only `unsafe` code outside tests. It uses only `engine`.

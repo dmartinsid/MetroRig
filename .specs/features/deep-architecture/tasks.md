@@ -522,6 +522,7 @@ T18 → T19
 
 ### T19: Record AD-033 and synchronize GLOSSARY.md and CONTRIBUTING.md
 
+**Status**: ✅ Complete
 **What**: Append `AD-033` to `.specs/STATE.md` documenting the atomic FFI pattern seam, engine-owned tick bitmask, `Sequencer` ownership of `Clock`/`Pattern`/`Trainer`, `StateManager` removal, and deep Pattern domain module, and update `GLOSSARY.md` and `CONTRIBUTING.md` (removing references to `stateManager`, `filter.rs`, and old engine/FFI details); verify with `tests/docs.test.ts` and the full Build gate.
 **Where**: `.specs/STATE.md`
 **Depends on**: T18
@@ -530,11 +531,11 @@ T18 → T19
 
 **Done when**:
 
-- [ ] `.specs/STATE.md` records active `AD-033` covering all durable decisions from this refactor
-- [ ] `GLOSSARY.md` and `CONTRIBUTING.md` reflect the updated modules and file paths
-- [ ] `tests/docs.test.ts` verifies `AD-033` alongside `AD-028` and all named paths exist
-- [ ] Gate check passes: `RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets && npm run build && npm run test:rust && npm run test:js && npm run test:mobile`
-- [ ] Test count: all Rust, JS, mobile, and doc tests pass
+- [x] `.specs/STATE.md` records active `AD-033` covering all durable decisions from this refactor
+- [x] `GLOSSARY.md` and `CONTRIBUTING.md` reflect the updated modules and file paths
+- [x] `tests/docs.test.ts` verifies `AD-033` alongside `AD-028` and all named paths exist
+- [x] Gate check passes: `RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets && npm run build && npm run test:rust && npm run test:js && npm run test:mobile`
+- [x] Test count: all Rust, JS, mobile, and doc tests pass
 
 **Tests**: unit
 **Gate**: build

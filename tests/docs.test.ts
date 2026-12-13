@@ -55,6 +55,20 @@ describe('Docs', () => {
     expect(entry).toMatch(/^- \*\*Status\*\*: active \(AD-028\)$/m);
   });
 
+  it('STATE records AD-033 for deep architecture', () => {
+    const text = read('.specs/STATE.md');
+    const decisions = text.slice(text.indexOf('## Decisions'));
+    const entry = decisions.match(/^### AD-033\n([\s\S]*?)(?=^### |^## |(?![\s\S]))/m)?.[1] ?? '';
+    expect(entry).toMatch(/^- \*\*Decision\*\*: .+/m);
+    expect(entry).toContain('engine_commit_pattern');
+    expect(entry).toContain('engine_get_tick');
+    expect(entry).toContain('gridMirror');
+    expect(entry).toContain('Sequencer');
+    expect(entry).toContain('StateManager');
+    expect(entry).toContain('src/domain/pattern.ts');
+    expect(entry).toMatch(/^- \*\*Status\*\*: active \(AD-033\)$/m);
+  });
+
   it('README links the live site above its features', () => {
     const text = read('README.md');
     const link = text.indexOf('(https://dmartinsid.github.io/MetroRig/)');
