@@ -52,6 +52,10 @@ export function barBeatCells(p: Layout, bar: number): number[] {
   return stored && isTupletSignature(p.timeSignature) ? [...stored] : straightBeatCells(p);
 }
 
+export function isAllStraightBeatCells(rows: readonly (readonly number[])[]): boolean {
+  return rows.every(row => row.every(n => n === 4));
+}
+
 // Normalizes beatCells for a layout: returns undefined for non-/4 signatures or when every beat is straight
 export function canonicalBeatCells(p: Layout, candidate?: readonly (readonly number[])[]): number[][] | undefined {
   if (!isTupletSignature(p.timeSignature)) return undefined;
@@ -64,7 +68,7 @@ export function canonicalBeatCells(p: Layout, candidate?: readonly (readonly num
     if (!row || row.length !== straight.length) return [...straight];
     return row.map((cells, i) => (VALID_TUPLET_CELLS.has(cells) ? cells : straight[i]));
   });
-  return rows.every(row => row.every(n => n === 4)) ? undefined : rows;
+  return isAllStraightBeatCells(rows) ? undefined : rows;
 }
 
 export function barCells(p: Layout, bar: number): number {
@@ -82,6 +86,10 @@ export function patternCells(p: Layout): number {
   return barOffset(p, barsOf(p));
 }
 
+function beatCellUnits(cells: number, straightCells: number): number {
+  return cells === straightCells ? STRAIGHT_UNITS : (STRAIGHT_UNITS * straightCells) / cells;
+}
+
 // A pattern cell's bar, beat, place in its beat, its beat's cell count, place in the bar, and fractional bar span
 export function locateCell(p: Layout, cell: number): CellLocation | null {
   if (cell < 0) return null;
@@ -97,7 +105,7 @@ export function locateCell(p: Layout, cell: number): CellLocation | null {
       let beatUnitStart = 0;
       for (let beat = 0; beat < beats.length; beat++) {
         const beatCount = beats[beat];
-        const cellUnits = beatCount === straight[beat] ? STRAIGHT_UNITS : (STRAIGHT_UNITS * straight[beat]) / beatCount;
+        const cellUnits = beatCellUnits(beatCount, straight[beat]);
         if (index < beatCount) {
           const unitStart = beatUnitStart + index * cellUnits;
           return {
@@ -123,7 +131,7 @@ export function locateCell(p: Layout, cell: number): CellLocation | null {
 function barUnits(p: Layout, bar: number): number[] {
   const straight = straightBeatCells(p);
   return barBeatCells(p, bar).flatMap((cells, beat) =>
-    new Array(cells).fill(cells === straight[beat] ? STRAIGHT_UNITS : (STRAIGHT_UNITS * straight[beat]) / cells));
+    new Array(cells).fill(beatCellUnits(cells, straight[beat])));
 }
 
 // Where a cell starts and ends, as fractions of its bar
@@ -195,13 +203,4 @@ export function reLayBeat(
   const layout = Array.from({ length: barsOf(p) }, (_, b) => barBeatCells(p, b));
   layout[bar][beat] = cells;
   return { changed: true, beatCells: canonicalBeatCells(p, layout), gridData };
-}
-
-// Mutable bridge kept only until T2/T3 migrate remaining callers to the deep immutable Pattern module
-export function setBeatCells(p: { timeSignature: string; measureLength: number; bars?: number; beatCells?: number[][]; gridData: Record<number, number[]> }, bar: number, beat: number, cells: number): void {
-  const result = reLayBeat(p, bar, beat, cells);
-  if (!result.changed) return;
-  for (const [trackId, steps] of Object.entries(result.gridData)) p.gridData[Number(trackId)] = steps;
-  if (result.beatCells) p.beatCells = result.beatCells;
-  else delete p.beatCells;
 }

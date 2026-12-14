@@ -8,7 +8,7 @@ use crate::dsp::chorus::Chorus;
 use crate::dsp::reverb::{Reverb, REVERB_DRY};
 use mixes::*;
 use slot::Slot;
-use voice::PadSample;
+use voice::{PadLayers, PadSample};
 use std::f32::consts::TAU;
 
 fn low_pass(poles: &mut [f32; 2], input: f32, smoothing: f32) {
@@ -154,14 +154,14 @@ impl Pad {
         let mut peak = 0f32;
         let volume_step = 1.0 / (VOLUME_SECONDS * self.sample_rate);
         for (out_left, out_right) in left.iter_mut().zip(right.iter_mut()) {
-            let ((synth_left, synth_right), (bus_left, bus_right), (past_left, past_right)) = self.layers();
+            let layers = self.layers();
             // SPEC_DEVIATION: the chorus takes the sample layer alone, where PAD-19 says the pad
             // Reason: as in demo 4. Over the synth too, its comb puts 6 dB between chords, against PAD-14's 3 dB
-            let (file_left, file_right) = self.chorus.run(bus_left, bus_right);
-            let (pad_left, pad_right) = self.reverb.run(synth_left + file_left, synth_right + file_right);
+            let (file_left, file_right) = self.chorus.run(layers.bus.0, layers.bus.1);
+            let (pad_left, pad_right) = self.reverb.run(layers.synth.0 + file_left, layers.synth.1 + file_right);
             // SPEC_DEVIATION: the samples past the chorus also pass the reverb by, where the design sends them through it
             // Reason: its combs ring on the tuned low notes of the Orchestra, which put 6 dB between chords against TIM-18's 3 dB
-            let (pad_left, pad_right) = (pad_left + past_left * REVERB_DRY, pad_right + past_right * REVERB_DRY);
+            let (pad_left, pad_right) = (pad_left + layers.past.0 * REVERB_DRY, pad_right + layers.past.1 * REVERB_DRY);
             peak = peak.max(pad_left.abs()).max(pad_right.abs());
             self.volume += (self.volume_target - self.volume).clamp(-volume_step, volume_step);
             *out_left += pad_left * self.volume * self.output_gain;
@@ -198,14 +198,12 @@ impl Pad {
 
     // One frame of every chord, before the effects and the volume: the synth layer, the samples for the effects,
     // and the samples that pass them by
-    fn layers(&mut self) -> ((f32, f32), (f32, f32), (f32, f32)) {
-        let mut synth = (0.0, 0.0);
-        let mut bus = (0.0, 0.0);
-        let mut past = (0.0, 0.0);
+    fn layers(&mut self) -> PadLayers {
+        let mut layers = PadLayers::default();
         let file_rise = 1.0 / (FADE_SECONDS * self.sample_rate);
         for slot in &mut self.slots {
             let timbre = slot.timbre() as usize;
-            slot.render_frame(&self.banks[timbre], &MIXES[timbre], file_rise, &mut synth, &mut bus, &mut past);
+            slot.render_frame(&self.banks[timbre], &MIXES[timbre], file_rise, &mut layers);
         }
 
         if self.pending_count > 0 {
@@ -219,13 +217,13 @@ impl Pad {
         self.cutoff_phase = (self.cutoff_phase + CUTOFF_LFO_HZ / self.sample_rate).fract();
         let cutoff = CUTOFF_HZ + CUTOFF_SWING_HZ * (TAU * self.cutoff_phase).sin();
         let smoothing = 1.0 - (-TAU * cutoff / self.sample_rate).exp();
-        low_pass(&mut self.filter_left, synth.0, smoothing);
-        low_pass(&mut self.filter_right, synth.1, smoothing);
-        (
-            (self.filter_left[1] * SYNTH_GAIN, self.filter_right[1] * SYNTH_GAIN),
-            (bus.0 * SAMPLE_GAIN, bus.1 * SAMPLE_GAIN),
-            (past.0 * SAMPLE_GAIN, past.1 * SAMPLE_GAIN),
-        )
+        low_pass(&mut self.filter_left, layers.synth.0, smoothing);
+        low_pass(&mut self.filter_right, layers.synth.1, smoothing);
+        PadLayers {
+            synth: (self.filter_left[1] * SYNTH_GAIN, self.filter_right[1] * SYNTH_GAIN),
+            bus: (layers.bus.0 * SAMPLE_GAIN, layers.bus.1 * SAMPLE_GAIN),
+            past: (layers.past.0 * SAMPLE_GAIN, layers.past.1 * SAMPLE_GAIN),
+        }
     }
 }
 

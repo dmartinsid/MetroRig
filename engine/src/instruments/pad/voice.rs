@@ -47,6 +47,13 @@ pub(super) struct Voice {
     crossing: f32, // Linear, from 0 to 1: how far the voice has moved from past_file to file
 }
 
+#[derive(Default)]
+pub(super) struct PadLayers {
+    pub(super) synth: (f32, f32),
+    pub(super) bus: (f32, f32),
+    pub(super) past: (f32, f32),
+}
+
 impl Voice {
     pub(super) const OFF: Voice = Voice {
         note: 0,
@@ -101,9 +108,7 @@ impl Voice {
         bank: &[PadSample],
         mix: &Mix,
         file_rise: f32,
-        synth: &mut (f32, f32),
-        bus: &mut (f32, f32),
-        past: &mut (f32, f32),
+        layers: &mut PadLayers,
     ) {
         // SPEC_DEVIATION: a cosine, where the design says 1 - file_gain
         // Reason: it mirrors the sine the files rise on, so the swap keeps its level, as every other crossfade here does
@@ -119,8 +124,8 @@ impl Voice {
             self.phases[saw] = phase;
             let pan = saw as f32 / (SAWS - 1) as f32;
             let value = (phase * 2.0 - 1.0) * gain * synth_gain;
-            synth.0 += value * (1.0 - pan);
-            synth.1 += value * pan;
+            layers.synth.0 += value * (1.0 - pan);
+            layers.synth.1 += value * pan;
         }
         self.approach_file(bank, file_rise);
         if self.file != NO_FILE || self.past_file != NO_FILE {
@@ -128,10 +133,10 @@ impl Voice {
             let (sample_left, sample_right) = self.read_files(bank);
             let file_left = sample_left * gain * file_gain * mix.samples;
             let file_right = sample_right * gain * file_gain * mix.samples;
-            bus.0 += file_left * mix.chorus;
-            bus.1 += file_right * mix.chorus;
-            past.0 += file_left * (1.0 - mix.chorus);
-            past.1 += file_right * (1.0 - mix.chorus);
+            layers.bus.0 += file_left * mix.chorus;
+            layers.bus.1 += file_right * mix.chorus;
+            layers.past.0 += file_left * (1.0 - mix.chorus);
+            layers.past.1 += file_right * (1.0 - mix.chorus);
         }
     }
 

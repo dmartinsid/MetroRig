@@ -1088,8 +1088,8 @@ describe('Session', () => {
       engine: new FakeEngine(), database: first.database, prefs,
       dialogs: { confirm: () => true }, wasmUrl: '/engine.wasm', workletUrl: '/worklet.js',
     });
-    const [stored] = await reloaded.userPresets();
-    reloaded.loadPreset(`user:${stored.id}`);
+    const [stored] = await reloaded.catalog.userPresets();
+    reloaded.loadPreset(stored.value);
     await flush();
 
     expect(reloaded.preset.beatCells).toEqual([[4, 3, 4, 6]]);
