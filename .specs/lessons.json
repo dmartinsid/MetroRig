@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 65,
+  "next_id": 70,
   "lessons": [
     {
       "id": "L-001",
@@ -1092,17 +1092,19 @@
       "text": "Prove a rule fed by the page through a page test, not only on hand-built inputs",
       "signal": "weak_test",
       "scope": "ui",
-      "status": "candidate",
+      "status": "confirmed",
       "features": [
-        "stadium-tempo"
+        "stadium-tempo",
+        "deep-architecture"
       ],
-      "recurrence": 1,
+      "recurrence": 2,
       "harmful": 0,
       "evidence": [
-        "src/ui/stadium.ts key target (C7) (ui)"
+        "src/ui/stadium.ts key target (C7) (ui)",
+        "tests/app/session.test.ts:1221-1294 (C18) (ui)"
       ],
       "created": "2026-11-13T02:07:07Z",
-      "last_seen": "2026-11-13T02:07:07Z"
+      "last_seen": "2026-12-14T02:02:50Z"
     },
     {
       "id": "L-062",
@@ -1157,6 +1159,101 @@
       ],
       "created": "2026-11-18T03:25:07Z",
       "last_seen": "2026-11-18T03:25:07Z"
+    },
+    {
+      "id": "L-065",
+      "key": "ac_gap::treat an empty optional layout array as absent before dividing or indexing by its length",
+      "text": "Treat an empty optional layout array as absent before dividing or indexing by its length",
+      "signal": "ac_gap",
+      "scope": "domain",
+      "status": "candidate",
+      "features": [
+        "deep-architecture"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "src/domain/pattern.ts:312,330 (C1) (domain)"
+      ],
+      "created": "2026-12-14T02:02:49Z",
+      "last_seen": "2026-12-14T02:02:49Z"
+    },
+    {
+      "id": "L-066",
+      "key": "ac_gap::consult every live playback override before falling back to preset defaults when deriving displayed tempo",
+      "text": "Consult every live playback override before falling back to preset defaults when deriving displayed tempo",
+      "signal": "ac_gap",
+      "scope": "app",
+      "status": "candidate",
+      "features": [
+        "deep-architecture"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "src/app/session.ts:155-160,388-390 (C18) (app)"
+      ],
+      "created": "2026-12-14T02:02:49Z",
+      "last_seen": "2026-12-14T02:02:49Z"
+    },
+    {
+      "id": "L-067",
+      "key": "weak_test::exercise every operation or component named in a multi part criterion instead of proving a subset",
+      "text": "Exercise every operation or component named in a multi-part criterion instead of proving a subset",
+      "signal": "weak_test",
+      "scope": "tests",
+      "status": "candidate",
+      "features": [
+        "deep-architecture"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "tests/app/session.test.ts:1100-1139 (C3) (tests)",
+        "engine/src/instruments/drums.rs:254-286 (C23) (tests)"
+      ],
+      "created": "2026-12-14T02:02:49Z",
+      "last_seen": "2026-12-14T02:02:50Z"
+    },
+    {
+      "id": "L-068",
+      "key": "weak_test::exercise interactive ui handlers against frozen state instead of testing render only immutability",
+      "text": "Exercise interactive UI handlers against frozen state instead of testing render-only immutability",
+      "signal": "weak_test",
+      "scope": "ui",
+      "status": "candidate",
+      "features": [
+        "deep-architecture"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "tests/app.test.ts:4534-4599 (C4) (ui)"
+      ],
+      "created": "2026-12-14T02:02:50Z",
+      "last_seen": "2026-12-14T02:02:50Z"
+    },
+    {
+      "id": "L-069",
+      "key": "weak_test::pair behavioral tests with a structural assertion whenever a criterion forbids a file export attribute or field visibility",
+      "text": "Pair behavioral tests with a structural assertion whenever a criterion forbids a file, export, attribute, or field visibility",
+      "signal": "weak_test",
+      "scope": "layers",
+      "status": "candidate",
+      "features": [
+        "deep-architecture"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "tests/meter.test.ts:33-52 (C5) (layers)",
+        "tests/app/session.test.ts:1141-1185 (C12) (layers)",
+        "engine/src/instruments/pad/tests.rs:1769-1797 (C21) (layers)",
+        "engine/src/instruments/pad/tests.rs:559-592 (C22) (layers)",
+        "engine/src/lib.rs (C24) (layers)"
+      ],
+      "created": "2026-12-14T02:02:50Z",
+      "last_seen": "2026-12-14T02:02:50Z"
     }
   ]
 }

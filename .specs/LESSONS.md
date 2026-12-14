@@ -8,7 +8,11 @@
 
 Corroborated across multiple features. Safe to apply as guidance.
 
-_none_
+### L-061 - Prove a rule fed by the page through a page test, not only on hand-built inputs
+- signal: `weak_test` · recurrence: 2 feature(s) · scope: `ui` · harmful: 0
+- features: stadium-tempo, deep-architecture
+- evidence: src/ui/stadium.ts key target (C7) (ui) (+1 more)
+- last seen: 2026-12-14T02:02:50Z
 
 ## Candidates (under observation - do NOT load as guidance yet)
 
@@ -374,12 +378,6 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: src/app/session.ts lastTick (C15) (app)
 - last seen: 2026-11-13T02:07:07Z
 
-### L-061 - Prove a rule fed by the page through a page test, not only on hand-built inputs
-- signal: `weak_test` · recurrence: 1 feature(s) · scope: `ui` · harmful: 0
-- features: stadium-tempo
-- evidence: src/ui/stadium.ts key target (C7) (ui)
-- last seen: 2026-11-13T02:07:07Z
-
 ### L-062 - Measure a width-ranged layout criterion at both edges of its range (the narrowest phone and the breakpoint), not at one typical width.
 - signal: `weak_test` · recurrence: 1 feature(s) · scope: `tests/mobile` · harmful: 0
 - features: mobile-app
@@ -397,6 +395,36 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - features: portrait-desktop
 - evidence: C5 (tests/mobile/phone.test.ts) (tests/mobile)
 - last seen: 2026-11-18T03:25:07Z
+
+### L-065 - Treat an empty optional layout array as absent before dividing or indexing by its length
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `domain` · harmful: 0
+- features: deep-architecture
+- evidence: src/domain/pattern.ts:312,330 (C1) (domain)
+- last seen: 2026-12-14T02:02:49Z
+
+### L-066 - Consult every live playback override before falling back to preset defaults when deriving displayed tempo
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `app` · harmful: 0
+- features: deep-architecture
+- evidence: src/app/session.ts:155-160,388-390 (C18) (app)
+- last seen: 2026-12-14T02:02:49Z
+
+### L-067 - Exercise every operation or component named in a multi-part criterion instead of proving a subset
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `tests` · harmful: 0
+- features: deep-architecture
+- evidence: tests/app/session.test.ts:1100-1139 (C3) (tests) (+1 more)
+- last seen: 2026-12-14T02:02:50Z
+
+### L-068 - Exercise interactive UI handlers against frozen state instead of testing render-only immutability
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `ui` · harmful: 0
+- features: deep-architecture
+- evidence: tests/app.test.ts:4534-4599 (C4) (ui)
+- last seen: 2026-12-14T02:02:50Z
+
+### L-069 - Pair behavioral tests with a structural assertion whenever a criterion forbids a file, export, attribute, or field visibility
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `layers` · harmful: 0
+- features: deep-architecture
+- evidence: tests/meter.test.ts:33-52 (C5) (layers) (+4 more)
+- last seen: 2026-12-14T02:02:50Z
 
 ## Quarantined (failed when applied - ignore)
 
