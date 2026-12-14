@@ -74,12 +74,11 @@ impl Sequencer {
         self.clock.bpm()
     }
 
-    pub fn set_bpm(&mut self, bpm: f64) -> bool {
+    pub fn set_bpm(&mut self, bpm: f64) {
         if bpm <= 0.0 || !bpm.is_finite() {
-            return false;
+            return;
         }
         self.clock.set_bpm(bpm);
-        true
     }
 
     pub fn commit_pattern(&mut self, commit: PatternCommit<'_>) -> Result<(), PatternError> {

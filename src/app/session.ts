@@ -182,10 +182,6 @@ export class Session {
     return this.transport.visualDelayMs();
   }
 
-  startEngine(): Promise<void> {
-    return this.transport.startEngine();
-  }
-
   // --- Transport ---
 
   togglePlay(): void {
@@ -463,10 +459,6 @@ export class Session {
     });
   }
 
-  userPresets(): Promise<Preset[]> {
-    return this.database.getAllPresets();
-  }
-
   isSongLoaded(song: Song): boolean {
     return this.preset.id === song.id;
   }
@@ -523,9 +515,5 @@ export class Session {
       ...(groove.beatCells ? { beatCells: [...groove.beatCells] } : {}),
     };
     return this.database.saveGroove(newGroove);
-  }
-
-  userGrooves(): Promise<CustomGroove[]> {
-    return this.database.getAllGrooves();
   }
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MAX_BAR_CELLS, MAX_PATTERN_CELLS, barBeatCells, barCells, barOffset, cellSpan, isTupletSignature, locateCell, patternCells, reLayBeat, setBeatCells, stepUnits, straightBeatCells,
+  MAX_BAR_CELLS, MAX_PATTERN_CELLS, barBeatCells, barCells, barOffset, cellSpan, isTupletSignature, locateCell, patternCells, reLayBeat, stepUnits, straightBeatCells,
 } from '../src/domain/layout';
 
 const KICK = 1;
@@ -126,43 +126,61 @@ describe('Layout', () => {
 });
 
 describe('Layout', () => {
+  const applyReLay = (
+    p: { timeSignature: string; measureLength: number; bars?: number; beatCells?: number[][]; gridData: Record<number, number[]> },
+    bar: number,
+    beat: number,
+    cells: number,
+  ) => {
+    const result = reLayBeat(p, bar, beat, cells);
+    return {
+      ...p,
+      ...(result.beatCells ? { beatCells: result.beatCells } : { beatCells: undefined }),
+      gridData: result.gridData,
+    };
+  };
+
   it('tup_06 hits move to the nearest cell, earlier on a tie', () => {
     // Straight cells start at 0, 1/4, 1/2 and 3/4 of the beat; triplet cells at 0, 1/3 and 2/3
-    const toTriplet = patternOf('4/4', 16, { [KICK]: beatOne([0, 1, 0, 0]), [SNARE]: beatOne([0, 0, 1, 0]), [HI_HAT]: beatOne([1, 0, 0, 1]) });
-    setBeatCells(toTriplet, 0, 0, 3);
+    const toTriplet = applyReLay(
+      patternOf('4/4', 16, { [KICK]: beatOne([0, 1, 0, 0]), [SNARE]: beatOne([0, 0, 1, 0]), [HI_HAT]: beatOne([1, 0, 0, 1]) }),
+      0, 0, 3,
+    );
     expect(toTriplet.gridData[KICK].slice(0, 3)).toEqual([0, 1, 0]); // 1/4 is nearest 1/3
     expect(toTriplet.gridData[SNARE].slice(0, 3)).toEqual([0, 1, 0]); // 1/2 ties 1/3 and 2/3: the earlier
     expect(toTriplet.gridData[HI_HAT].slice(0, 3)).toEqual([1, 0, 1]); // 0 stays, 3/4 is nearest 2/3
     expect(toTriplet.gridData[KICK]).toHaveLength(15);
 
     // Triplet back to straight: 1/3 is nearest 1/4, 2/3 nearest 3/4
-    const toStraight = patternOf('4/4', 16, { [KICK]: [0, 1, 0, ...new Array(12).fill(0)], [SNARE]: [0, 0, 1, ...new Array(12).fill(0)] });
-    toStraight.beatCells = [[3, 4, 4, 4]];
-    setBeatCells(toStraight, 0, 0, 4);
+    const toStraightBase = patternOf('4/4', 16, { [KICK]: [0, 1, 0, ...new Array(12).fill(0)], [SNARE]: [0, 0, 1, ...new Array(12).fill(0)] });
+    toStraightBase.beatCells = [[3, 4, 4, 4]];
+    const toStraight = applyReLay(toStraightBase, 0, 0, 4);
     expect(toStraight.gridData[KICK].slice(0, 4)).toEqual([0, 1, 0, 0]);
     expect(toStraight.gridData[SNARE].slice(0, 4)).toEqual([0, 0, 0, 1]);
 
     // Sextuplet to triplet: 1/6 ties 0 and 1/3, 3/6 ties 1/3 and 2/3, 5/6 is nearest 2/3
-    const sixToThree = patternOf('4/4', 16, { [KICK]: [0, 1, 0, 0, 0, 0, ...new Array(12).fill(0)], [SNARE]: [0, 0, 0, 1, 0, 0, ...new Array(12).fill(0)], [HI_HAT]: [0, 0, 0, 0, 0, 1, ...new Array(12).fill(0)] });
-    sixToThree.beatCells = [[6, 4, 4, 4]];
-    setBeatCells(sixToThree, 0, 0, 3);
+    const sixToThreeBase = patternOf('4/4', 16, { [KICK]: [0, 1, 0, 0, 0, 0, ...new Array(12).fill(0)], [SNARE]: [0, 0, 0, 1, 0, 0, ...new Array(12).fill(0)], [HI_HAT]: [0, 0, 0, 0, 0, 1, ...new Array(12).fill(0)] });
+    sixToThreeBase.beatCells = [[6, 4, 4, 4]];
+    const sixToThree = applyReLay(sixToThreeBase, 0, 0, 3);
     expect(sixToThree.gridData[KICK].slice(0, 3)).toEqual([1, 0, 0]);
     expect(sixToThree.gridData[SNARE].slice(0, 3)).toEqual([0, 1, 0]);
     expect(sixToThree.gridData[HI_HAT].slice(0, 3)).toEqual([0, 0, 1]);
     expect(sixToThree.beatCells).toEqual([[3, 4, 4, 4]]);
 
     // Straight to sextuplet: 1/4 ties 1/6 and 2/6, 3/4 ties 4/6 and 5/6
-    const toSextuplet = patternOf('4/4', 16, { [KICK]: beatOne([0, 1, 0, 0]), [SNARE]: beatOne([0, 0, 0, 1]) });
-    setBeatCells(toSextuplet, 0, 0, 6);
+    const toSextuplet = applyReLay(
+      patternOf('4/4', 16, { [KICK]: beatOne([0, 1, 0, 0]), [SNARE]: beatOne([0, 0, 0, 1]) }),
+      0, 0, 6,
+    );
     expect(toSextuplet.gridData[KICK].slice(0, 6)).toEqual([0, 1, 0, 0, 0, 0]);
     expect(toSextuplet.gridData[SNARE].slice(0, 6)).toEqual([0, 0, 0, 0, 1, 0]);
     expect(toSextuplet.gridData[KICK]).toHaveLength(18);
   });
 
   it('tup_07 triplet cell k becomes sextuplet cell 2k', () => {
-    const pattern = patternOf('4/4', 16, { [SNARE]: [NORMAL, ACCENT, GHOST, ...new Array(12).fill(0)] });
-    pattern.beatCells = [[3, 4, 4, 4]];
-    setBeatCells(pattern, 0, 0, 6);
+    const base = patternOf('4/4', 16, { [SNARE]: [NORMAL, ACCENT, GHOST, ...new Array(12).fill(0)] });
+    base.beatCells = [[3, 4, 4, 4]];
+    const pattern = applyReLay(base, 0, 0, 6);
     expect(pattern.gridData[SNARE].slice(0, 6)).toEqual([NORMAL, EMPTY, ACCENT, EMPTY, GHOST, EMPTY]);
     expect(pattern.beatCells).toEqual([[6, 4, 4, 4]]);
   });
@@ -175,28 +193,25 @@ describe('Layout', () => {
       [ACCENT, NORMAL, ACCENT], [NORMAL, ACCENT, ACCENT],
     ];
     for (const [first, second, kept] of cases) {
-      const pattern = patternOf('4/4', 16, { [SNARE]: beatOne([0, first, second, 0]) });
-      setBeatCells(pattern, 0, 0, 3);
+      const pattern = applyReLay(patternOf('4/4', 16, { [SNARE]: beatOne([0, first, second, 0]) }), 0, 0, 3);
       expect(pattern.gridData[SNARE].slice(0, 3), `${first} and ${second}`).toEqual([0, kept, 0]);
     }
   });
 
   it('tup_15 the click stays on the beat start', () => {
     const click = [ACCENT, 0, 0, 0, NORMAL, 0, 0, 0, NORMAL, 0, 0, 0, NORMAL, 0, 0, 0];
-    const pattern = patternOf('4/4', 16, { 0: [...click] });
-    setBeatCells(pattern, 0, 1, 3);
+    let pattern = applyReLay(patternOf('4/4', 16, { 0: [...click] }), 0, 1, 3);
     expect(pattern.gridData[0]).toEqual([ACCENT, 0, 0, 0, NORMAL, 0, 0, NORMAL, 0, 0, 0, NORMAL, 0, 0, 0]);
-    setBeatCells(pattern, 0, 1, 6);
+    pattern = applyReLay(pattern, 0, 1, 6);
     expect(pattern.gridData[0].slice(4, 10)).toEqual([NORMAL, 0, 0, 0, 0, 0]);
-    setBeatCells(pattern, 0, 1, 4);
+    pattern = applyReLay(pattern, 0, 1, 4);
     expect(pattern.gridData[0]).toEqual(click);
   });
 
   it('a change of kind leaves the other bars and beats as they were', () => {
     const bar = (seed: number) => Array.from({ length: 16 }, (_, step) => ((step + seed) % 4 === 0 ? NORMAL : EMPTY));
     const kick = [...bar(0), ...bar(1), ...bar(2), ...bar(3)];
-    const pattern = patternOf('4/4', 16, { [KICK]: [...kick] }, 4);
-    setBeatCells(pattern, 1, 2, 3);
+    const pattern = applyReLay(patternOf('4/4', 16, { [KICK]: [...kick] }, 4), 1, 2, 3);
     expect(pattern.beatCells).toEqual([[4, 4, 4, 4], [4, 4, 3, 4], [4, 4, 4, 4], [4, 4, 4, 4]]);
     expect(pattern.gridData[KICK]).toHaveLength(63);
     expect(pattern.gridData[KICK].slice(0, 16)).toEqual(bar(0));
@@ -206,10 +221,9 @@ describe('Layout', () => {
   });
 
   it('beat cells are dropped once every beat is straight again', () => {
-    const pattern = patternOf('4/4', 16, { [KICK]: beatOne([1, 0, 0, 0]) }, 1);
-    setBeatCells(pattern, 0, 3, 6);
+    let pattern = applyReLay(patternOf('4/4', 16, { [KICK]: beatOne([1, 0, 0, 0]) }, 1), 0, 3, 6);
     expect(pattern.beatCells).toEqual([[4, 4, 4, 6]]);
-    setBeatCells(pattern, 0, 3, 4);
+    pattern = applyReLay(pattern, 0, 3, 4);
     expect(pattern.beatCells).toBeUndefined();
     expect(pattern.gridData[KICK]).toEqual(beatOne([1, 0, 0, 0]));
   });
@@ -227,9 +241,9 @@ describe('Layout', () => {
 
   it('a /8 bar keeps its cells', () => {
     const steps = [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0];
-    const pattern = patternOf('6/8', 12, { [KICK]: [...steps] });
-    setBeatCells(pattern, 0, 0, 3);
-    expect(pattern.gridData[KICK]).toEqual(steps);
-    expect(pattern.beatCells).toBeUndefined();
+    const result = reLayBeat(patternOf('6/8', 12, { [KICK]: [...steps] }), 0, 0, 3);
+    expect(result.changed).toBe(false);
+    expect(result.gridData[KICK]).toEqual(steps);
+    expect(result.beatCells).toBeUndefined();
   });
 });

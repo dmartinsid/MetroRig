@@ -50,14 +50,14 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 impl Pad {
     // Both layers before the effects
     fn dry_frame(&mut self) -> (f32, f32) {
-        let ((synth_left, synth_right), (bus_left, bus_right), (past_left, past_right)) = self.layers();
-        (synth_left + bus_left + past_left, synth_right + bus_right + past_right)
+        let layers = self.layers();
+        (layers.synth.0 + layers.bus.0 + layers.past.0, layers.synth.1 + layers.bus.1 + layers.past.1)
     }
 
     // The sample layer alone, before the effects
     fn file_frame(&mut self) -> (f32, f32) {
-        let (_, (bus_left, bus_right), (past_left, past_right)) = self.layers();
-        (bus_left + past_left, bus_right + past_right)
+        let layers = self.layers();
+        (layers.bus.0 + layers.past.0, layers.bus.1 + layers.past.1)
     }
 }
 
@@ -1422,8 +1422,8 @@ fn tim_13_orchestra_has_no_synth() {
     pad.play(&timbre_notes(&C7M9, ORCHESTRA), ORCHESTRA);
     let frames = (5.0 * RATE) as usize;
     let layers: Vec<_> = (0..frames).map(|_| pad.layers()).collect();
-    assert!(layers.iter().all(|((left, right), _, _)| *left == 0.0 && *right == 0.0), "the synth sounds");
-    let files: Vec<f32> = layers.iter().map(|(_, (bus, _), (past, _))| bus + past).collect();
+    assert!(layers.iter().all(|l| l.synth.0 == 0.0 && l.synth.1 == 0.0), "the synth sounds");
+    let files: Vec<f32> = layers.iter().map(|l| l.bus.0 + l.past.0).collect();
     assert!(db(rms(after(&files, FADE_END, RATE))) > -40.0, "the sections are missing");
 }
 
@@ -1632,7 +1632,7 @@ fn chd_06_every_orchestra_note_has_its_file() {
 }
 
 // A held note while its timbre loads: the file comes at half time and the load ends at `loaded_at`
-fn load_while_held(timbre: u8, hz: f32, loaded_at: f32, with_file: bool) -> Vec<((f32, f32), (f32, f32), (f32, f32))> {
+fn load_while_held(timbre: u8, hz: f32, loaded_at: f32, with_file: bool) -> Vec<PadLayers> {
     let mut pad = Pad::new(RATE);
     let frames = |seconds: f32| (seconds * RATE) as usize;
     pad.load_begin(timbre);
@@ -1676,7 +1676,7 @@ fn tim_31_late_files_fade_in() {
     for (timbre, hz) in [(CHOIR, 700.0), (SWEEP, 700.0), (NEW_AGE, 700.0)] {
         let run = |with_file: bool| load_while_held(timbre, hz, loaded_at, with_file);
         let (loaded, bare) = (run(true), run(false));
-        let files: Vec<f32> = loaded.iter().map(|(_, (bus, _), (past, _))| bus + past).collect();
+        let files: Vec<f32> = loaded.iter().map(|l| l.bus.0 + l.past.0).collect();
         let full = tone_level(&files, hz, loaded_at + 2.5);
         assert!(full > 0.0);
         assert_eq!(tone_level(&files, hz, loaded_at - 0.02), 0.0);
@@ -1688,7 +1688,7 @@ fn tim_31_late_files_fade_in() {
         assert!((tone_level(&files, hz, loaded_at + 1.52) / full - 1.0).abs() < 0.02);
 
         // The synth carries on, untouched
-        let synth = |layers: &[((f32, f32), (f32, f32), (f32, f32))]| layers.iter().map(|((left, _), _, _)| left.to_bits()).collect::<Vec<u32>>();
+        let synth = |layers: &[PadLayers]| layers.iter().map(|l| l.synth.0.to_bits()).collect::<Vec<u32>>();
         assert_eq!(synth(&loaded), synth(&bare), "timbre {timbre}: the files moved the synth");
     }
 }
@@ -1698,9 +1698,9 @@ fn tim_32_orchestra_replaces_the_synth() {
     let (loaded_at, hz) = (2.0, 700.0);
     let run = |with_file: bool| load_while_held(ORCHESTRA, hz, loaded_at, with_file);
     let (loaded, bare) = (run(true), run(false));
-    let synth: Vec<f32> = loaded.iter().map(|((left, _), _, _)| *left).collect();
-    let bare_synth: Vec<f32> = bare.iter().map(|((left, _), _, _)| *left).collect();
-    let files: Vec<f32> = loaded.iter().map(|(_, (bus, _), (past, _))| bus + past).collect();
+    let synth: Vec<f32> = loaded.iter().map(|l| l.synth.0).collect();
+    let bare_synth: Vec<f32> = bare.iter().map(|l| l.synth.0).collect();
+    let files: Vec<f32> = loaded.iter().map(|l| l.bus.0 + l.past.0).collect();
 
     // The synth's level against the same synth left alone, so the filter's slow swing does not count
     let synth_level = |second: f32| {
@@ -1739,7 +1739,7 @@ fn tim_35_retry_while_held_keeps_the_sound() {
         pad.load_end(timbre);
         layers.extend((0..frames(3.0)).map(|_| pad.layers()));
 
-        let files: Vec<f32> = layers.iter().map(|(_, (bus, _), (past, _))| bus + past).collect();
+        let files: Vec<f32> = layers.iter().map(|l| l.bus.0 + l.past.0).collect();
         let level = |second: f32| db(rms(&files[frames(second - 0.025)..frames(second + 0.025)]));
         let before = level(retried_at - 0.1);
         for tenth in 0..30 {
@@ -1751,7 +1751,7 @@ fn tim_35_retry_while_held_keeps_the_sound() {
         assert!(heard(own_hz, retried_at + 2.5) > 1000.0 * heard(near_hz * 2f32.powf(4.0 / 12.0), retried_at + 2.5), "timbre {timbre}: the retried file never took over");
 
         if timbre == ORCHESTRA {
-            assert!(layers.iter().all(|((left, right), _, _)| *left == 0.0 && *right == 0.0), "the Analog synth reached the Orchestra");
+            assert!(layers.iter().all(|l| l.synth.0 == 0.0 && l.synth.1 == 0.0), "the Analog synth reached the Orchestra");
         }
     }
 }

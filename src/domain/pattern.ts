@@ -6,6 +6,7 @@ import {
   barCells,
   barOffset,
   cellSpan,
+  isAllStraightBeatCells,
   isTupletSignature,
   locateCell,
   patternCells,
@@ -141,7 +142,7 @@ function buildPattern(
   beatCells: number[][] | undefined,
   gridData: Record<number, number[]>,
 ): Pattern {
-  const canonical = beatCells && !beatCells.every(row => row.every(n => n === 4)) ? beatCells : undefined;
+  const canonical = beatCells && !isAllStraightBeatCells(beatCells) ? beatCells : undefined;
   return {
     timeSignature,
     measureLength,
@@ -177,7 +178,7 @@ export function normalizePattern(input: PatternInput): Pattern {
       );
     if (isValid) {
       const cloned = (candidate as number[][]).map(row => [...row]);
-      beatCells = cloned.every(row => row.every(n => n === 4)) ? undefined : cloned;
+      beatCells = isAllStraightBeatCells(cloned) ? undefined : cloned;
     } else {
       validLayout = false;
       bars = 1;
@@ -192,7 +193,7 @@ export function normalizePattern(input: PatternInput): Pattern {
     if (!fits) {
       bars = 1;
       const first = beatCells?.[0];
-      beatCells = first && !first.every(n => n === 4) ? [[...first]] : undefined;
+      beatCells = first && !isAllStraightBeatCells([first]) ? [[...first]] : undefined;
     }
   }
 
@@ -309,7 +310,7 @@ export function applyGroove(input: PatternInput, bar: number, groove: GroovePatt
   const beats = barBeatCells(base, bar);
   const tuplets = isTupletSignature(base.timeSignature);
   const grooveLength = groove.measureLength || 16;
-  const grooveBeatCells = groove.beatCells && groove.beatCells.length > 0 && groove.beatCells.every(c => [3, 4, 6].includes(c))
+  const grooveBeatCells = groove.beatCells && groove.beatCells.length > 0 && groove.beatCells.every(c => VALID_TUPLET_CELLS.has(c))
     ? groove.beatCells
     : undefined;
 

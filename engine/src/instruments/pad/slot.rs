@@ -1,6 +1,6 @@
 // A chord in one of the Pad's slots, and the fade that brings it in or out
 use super::mixes::{EVICTION_SECONDS, FADE_SECONDS, MAX_NOTES, Mix};
-use super::voice::{PadSample, Voice};
+use super::voice::{PadLayers, PadSample, Voice};
 use std::f32::consts::FRAC_PI_2;
 
 #[derive(Clone, Copy)]
@@ -105,13 +105,11 @@ impl Slot {
         bank: &[PadSample],
         mix: &Mix,
         file_rise: f32,
-        synth: &mut (f32, f32),
-        bus: &mut (f32, f32),
-        past: &mut (f32, f32),
+        layers: &mut PadLayers,
     ) {
         let gain = self.fade_gain();
         for voice in &mut self.voices[..self.count] {
-            voice.mix_frame(gain, bank, mix, file_rise, synth, bus, past);
+            voice.mix_frame(gain, bank, mix, file_rise, layers);
         }
     }
 
