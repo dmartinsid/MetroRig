@@ -1,6 +1,6 @@
 # deep-architecture proofs
 
-**HEAD**: 3bcc00c
+**HEAD**: 6ca396f
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 34 pass, 0 fail
@@ -67,19 +67,19 @@ Failed to load /pads/choir/Fs3.flac: Error: 404
 `Run rust` - exit 0
 
 ```
-test instruments::pad::tests::tim_44_pitch_holds_at_48_khz ... ok
 test instruments::pad::tests::tim_16_notes_within_5_cents ... ok
 test instruments::pad::tests::tim_20_default_peak ... ok
 test instruments::pad::tests::tim_30_synth_holds_while_loading ... ok
 
-test result: ok. 174 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 217.21s
+test result: ok. 174 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 204.91s
 
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-    Finished `test` profile [optimized + debuginfo] target(s) in 0.07s
+   Compiling metrorig_audio v1.0.0 (/home/deivid/Projects/Github/MetroRig/engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 3.54s
      Running unittests src/lib.rs (engine/target/debug/deps/metrorig_audio-e3c84ac815f4f448)
    Doc-tests metrorig_audio
 ```
@@ -87,21 +87,21 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 `Run mobile` - exit 0
 
 ```
- ✓ tests/mobile/phone.test.ts > Mobile App > mob_03 stadium orbs and tempo buttons inside the panel at 360 666ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > mob_03 stadium orbs and tempo buttons inside the panel at 360 452ms
  ✓ tests/mobile/phone.test.ts > Mobile App > mob_04 touch targets 44 px and step cells 32 px
- ✓ tests/mobile/phone.test.ts > Mobile App > mob_04 touch targets 44 px and step cells 32 px 7225ms
- ✓ tests/mobile/phone.test.ts > Mobile App > prt_01 no sideways page scroll on portrait desktop windows 4829ms
- ✓ tests/mobile/phone.test.ts > Mobile App > prt_02 compact header and fixed bottom tab bar on portrait desktop 4777ms
- ✓ tests/mobile/phone.test.ts > Mobile App > prt_03 stadium full-width panel, square clock and fixed play on 9:16 desktop 1741ms
- ✓ tests/mobile/phone.test.ts > Mobile App > prt_04 editor single column, transport bar, one-row palette and sticky grid on portrait desktop 7459ms
- ✓ tests/mobile/phone.test.ts > Mobile App > prt_05 touch targets 44 px, step cells 32 px and fields 16 px on portrait desktop 3771ms
- ✓ tests/mobile/phone.test.ts > Mobile App > prt_06 last element clears the fixed bars on portrait desktop 3166ms
- ✓ tests/mobile/phone.test.ts > Mobile App > prt_07 desktop windows wider than 3:4 keep the desktop layout 3656ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > mob_04 touch targets 44 px and step cells 32 px 7320ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > prt_01 no sideways page scroll on portrait desktop windows 4383ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > prt_02 compact header and fixed bottom tab bar on portrait desktop 4562ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > prt_03 stadium full-width panel, square clock and fixed play on 9:16 desktop 1875ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > prt_04 editor single column, transport bar, one-row palette and sticky grid on portrait desktop 7271ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > prt_05 touch targets 44 px, step cells 32 px and fields 16 px on portrait desktop 3524ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > prt_06 last element clears the fixed bars on portrait desktop 3199ms
+ ✓ tests/mobile/phone.test.ts > Mobile App > prt_07 desktop windows wider than 3:4 keep the desktop layout 3689ms
 
  Test Files  1 passed (1)
       Tests  39 passed (39)
-   Start at  23:00:37
-   Duration  89.33s (transform 98ms, setup 0ms, collect 378ms, tests 88.74s, environment 0ms, prepare 52ms)
+   Start at  23:51:47
+   Duration  86.48s (transform 93ms, setup 0ms, collect 353ms, tests 85.91s, environment 0ms, prepare 53ms)
 ```
 
 `RUSTFLAGS="-D warnings" cargo check --manifest-path engine/Cargo.toml --all-targets` - exit 0
